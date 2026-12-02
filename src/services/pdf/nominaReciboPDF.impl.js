@@ -246,6 +246,16 @@ function dibujarRecibo(doc, { periodo = {}, linea = {}, config = {}, tasa = null
     })
   }
 
+  if (Number(linea.dias_vacaciones || 0) > 0) {
+    conceptos.push({
+      label: 'Días de vacaciones (pagadas fuera de nómina)',
+      cant: `${Number(linea.dias_vacaciones)} día(s)`,
+      tarifa: '—',
+      monto: 0,
+      tipo: 'ingreso',
+    })
+  }
+
   if (Number(linea.horas_extra || 0) > 0) {
     conceptos.push({
       label: 'Horas Extraordinarias (Recargo según ley)',

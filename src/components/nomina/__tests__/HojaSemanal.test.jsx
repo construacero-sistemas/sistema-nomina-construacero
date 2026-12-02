@@ -103,6 +103,29 @@ describe('HojaSemanal', () => {
     expect(screen.getByRole('columnheader', { name: 'Otros pagos' })).toBeInTheDocument()
   })
 
+  it('«Vacaciones (días)» solo aparece cuando alguna fila tiene diasVacaciones > 0 y muestra cantidad sin $', () => {
+    renderHoja()
+    expect(screen.queryByRole('columnheader', { name: 'Vacaciones (días)' })).toBeNull()
+    cleanup()
+    mocks.hoja = {
+      ...mocks.hoja,
+      data: {
+        ...mocks.hoja.data,
+        filas: [FILAS[0], { ...FILAS[1], diasVacaciones: 4 }],
+        totales: { ...TOTALES, diasVacaciones: 4 },
+      },
+    }
+    renderHoja()
+    const vacTh = screen.getByRole('columnheader', { name: 'Vacaciones (días)' })
+    expect(vacTh).toBeInTheDocument()
+    const tabla = screen.getByRole('table', { name: 'Hoja semanal del período' })
+    const headers = within(tabla).getAllByRole('columnheader')
+    const vacColIndex = headers.indexOf(vacTh) - 1 // -1 porque la 1.ª columna es rowheader
+    const julian = within(tabla).getByRole('rowheader', { name: /^Julian Guaina/ }).closest('tr')
+    const celdaVac = within(julian).getAllByRole('cell')[vacColIndex]
+    expect(celdaVac).toHaveTextContent(/^4$/)
+  })
+
   it('la fila de totales suma todas las filas, incluido el neto en Bs', () => {
     renderHoja()
     const totales = screen.getByRole('rowheader', { name: 'Totales (2)' }).closest('tr')

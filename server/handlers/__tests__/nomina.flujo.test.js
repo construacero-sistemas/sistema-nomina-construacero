@@ -140,6 +140,7 @@ describe('cálculo de período', () => {
       { match: '/nomina_config_empleado', respond: [] },
       { match: '/nomina_horarios', respond: [] },
       { match: '/nomina_feriados', respond: [] },
+      { match: '/nomina_vacaciones', respond: [] },
       { match: '/configuracion_negocio',  respond: [{}] },
       { match: '/registro_asistencia',    respond: [] },
       { match: '/nomina_lineas',          respond: [] },
@@ -158,6 +159,7 @@ describe('cálculo de período', () => {
       ]},
       { match: '/nomina_horarios', respond: [] },
       { match: '/nomina_feriados', respond: [] },
+      { match: '/nomina_vacaciones', respond: [] },
       // Esta prueba mira solo el pago del trabajo; el descanso pagado tiene las suyas
       // (nominaDescanso.test.js). Desde el 19/11/2026 las faltas ya no lo quitan.
       { match: '/configuracion_negocio',  respond: [{
@@ -200,6 +202,7 @@ describe('cálculo de período', () => {
       ]},
       { match: '/nomina_horarios', respond: [] },
       { match: '/nomina_feriados', respond: [] },
+      { match: '/nomina_vacaciones', respond: [] },
       { match: '/configuracion_negocio', respond: [{}] },
       { match: '/registro_asistencia',   respond: [] },
       // El empleado 1 ya cobró; el 2 no.
@@ -233,6 +236,7 @@ describe('cálculo de período', () => {
       ]},
       { match: '/nomina_horarios', respond: [] },
       { match: '/nomina_feriados', respond: [] },
+      { match: '/nomina_vacaciones', respond: [] },
       { match: '/configuracion_negocio', respond: [{ nomina_descanso_remunerado: false }] },
       { match: '/registro_asistencia',   respond: [
         { empleado_id: IDS.empleado, fecha: '2026-08-03', horas_normales: 8, horas_extra: 0, es_sabado: false, es_feriado: false, es_ausencia: false },
@@ -264,6 +268,7 @@ describe('cálculo de período', () => {
       { match: '/nomina_config_empleado', respond: [{ empleado_id: IDS.empleado, salario_dia_usd: 30, horas_jornada: 8 }] },
       { match: '/nomina_horarios', respond: [] },
       { match: '/nomina_feriados', respond: [] },
+      { match: '/nomina_vacaciones', respond: [] },
       { match: '/configuracion_negocio', respond: [{}] },
       { match: '/registro_asistencia', respond: semana.map(fecha => (
         { empleado_id: IDS.empleado, fecha, horas_normales: 8, horas_extra: 0, es_sabado: false, es_feriado: false, es_ausencia: false }
@@ -285,6 +290,7 @@ describe('cálculo de período', () => {
       { match: '/nomina_config_empleado', respond: [{ empleado_id: IDS.empleado, salario_dia_usd: 30, horas_jornada: 8 }] },
       { match: '/nomina_horarios', respond: [] },
       { match: '/nomina_feriados', respond: [] },
+      { match: '/nomina_vacaciones', respond: [] },
       { match: '/configuracion_negocio', respond: [{}] },
       { match: '/registro_asistencia', respond: [] },
       { match: '/nomina_lineas', method: 'GET',    respond: [] },
@@ -306,6 +312,7 @@ describe('cálculo de período', () => {
       { match: '/nomina_config_empleado', respond: [{ empleado_id: IDS.empleado, salario_dia_usd: 30, horas_jornada: 8 }] },
       { match: '/nomina_horarios', respond: [] },
       { match: '/nomina_feriados', respond: { __raw: {}, ok: false, status: 500 } },
+      { match: '/nomina_vacaciones', respond: [] },
       { match: '/configuracion_negocio', respond: [{}] },
       { match: '/registro_asistencia', respond: [] },
       { match: '/nomina_lineas', method: 'GET', respond: [] },
@@ -314,6 +321,47 @@ describe('cálculo de período', () => {
     const { status, body } = await readResponse(res)
     expect(status).toBe(500)
     expect(String(body.error)).toMatch(/feriados/i)
+  })
+
+  it('vacaciones en todo el período dejan bruto en $0, dias_vacaciones=7, dias_ausencia=0 y bono=0', async () => {
+    let insertadas = null
+    mock = installFetchMock([
+      { match: '/nomina_periodos',        respond: [periodoAbierto] },
+      { match: '/nomina_config_empleado', respond: [{ empleado_id: IDS.empleado, salario_dia_usd: 30, horas_jornada: 8 }] },
+      { match: '/nomina_horarios', respond: [] },
+      { match: '/nomina_feriados', respond: [] },
+      { match: '/nomina_vacaciones', respond: [{ empleado_id: IDS.empleado, desde: periodoAbierto.desde, hasta: periodoAbierto.hasta, anulada: false }] },
+      { match: '/configuracion_negocio', respond: [{}] },
+      { match: '/registro_asistencia', respond: [] },
+      { match: '/nomina_lineas', method: 'GET', respond: [] },
+      { match: '/nomina_lineas', method: 'POST', respond: (url, init) => { insertadas = JSON.parse(init.body); return [] } },
+    ])
+    const res = await H.handleCalcularPeriodo(makeRequest({ periodoId: IDS.periodo }), ENV)
+    expect((await readResponse(res)).status).toBe(200)
+    const l = insertadas[0]
+    expect(l.total_bruto_usd).toBe(0)
+    expect(l.dias_vacaciones).toBe(7)
+    expect(l.dias_ausencia).toBe(0)
+    expect(l.bono_semanal_usd).toBe(0)
+  })
+
+  it('si aún no existe la tabla nomina_vacaciones (404 PGRST205), calcula igual sin vacaciones', async () => {
+    let insertadas = null
+    mock = installFetchMock([
+      { match: '/nomina_periodos',        respond: [periodoAbierto] },
+      { match: '/nomina_config_empleado', respond: [{ empleado_id: IDS.empleado, salario_dia_usd: 30, horas_jornada: 8 }] },
+      { match: '/nomina_horarios', respond: [] },
+      { match: '/nomina_feriados', respond: [] },
+      { match: '/nomina_vacaciones', respond: { __raw: { code: 'PGRST205', message: "Could not find the table 'public.nomina_vacaciones'" }, ok: false, status: 404 } },
+      { match: '/configuracion_negocio', respond: [{}] },
+      { match: '/registro_asistencia', respond: [] },
+      { match: '/nomina_lineas', method: 'GET', respond: [] },
+      { match: '/nomina_lineas', method: 'POST', respond: (url, init) => { insertadas = JSON.parse(init.body); return [] } },
+    ])
+    const res = await H.handleCalcularPeriodo(makeRequest({ periodoId: IDS.periodo }), ENV)
+    expect((await readResponse(res)).status).toBe(200)
+    expect(insertadas[0].dias_vacaciones).toBe(0)
+    expect(insertadas[0].total_bruto_usd).toBe(210)
   })
 
 })

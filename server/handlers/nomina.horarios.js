@@ -34,6 +34,7 @@ import {
   periodoBloqueadoParaFecha,
   sinControlDeAsistencia,
 } from './nomina.asistencia.js'
+import { bloqueoPorVacaciones } from './nomina.vacaciones.js'
 
 // Fecha de vigencia de una semana laboral cargada desde la ficha del empleado: es
 // su horario permanente (no un cambio programado), así que la matriz semanal se ve
@@ -171,6 +172,8 @@ export async function handleMarcarAusencia(request, env) {
   if (!config) return jsonError('El empleado no tiene configuración activa de nómina', 400, request)
   const sinControl = sinControlDeAsistencia(config, request)
   if (sinControl) return sinControl
+  const vacError = await bloqueoPorVacaciones(env, headers, operador, empleadoId, targetFecha, request)
+  if (vacError) return vacError
   const existing = await fetchRegistroDelDia(env, headers, operador, empleadoId, targetFecha)
   if (existing.error) return jsonError('Error al leer la asistencia del día', 500, request)
   const tenantFilter = nominaTenantFilter(operador.cuenta_id)

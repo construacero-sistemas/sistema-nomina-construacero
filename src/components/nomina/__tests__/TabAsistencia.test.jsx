@@ -26,6 +26,7 @@ vi.mock('../../../hooks/useNomina', () => ({
   useConfigEmpleados: () => ({ data: configs, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() }),
   useAsistencia: () => ({ data: mocks.asistencia, isLoading: false, isError: false, refetch: vi.fn() }),
   useFeriados: () => ({ data: [], isLoading: false, isError: false, refetch: vi.fn() }),
+  useVacaciones: () => ({ data: [], isLoading: false }),
   useConfigNomina: () => ({ data: { nomina_semana_inicio: mocks.inicioSemana } }),
   useNominaPeriodos: () => ({ data: [], isLoading: false }),
 }))

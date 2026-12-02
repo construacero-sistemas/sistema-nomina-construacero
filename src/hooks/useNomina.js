@@ -9,6 +9,7 @@ import { tieneCapacidad } from '../config/accesoModulos.js'
 import useFinancialOperation from './useFinancialOperation.js'
 import useTasaCambioNomina from './useTasaCambioNomina.js'
 export { useMarcarEntrada, useMarcarSalida, useMarcarAusencia, useCorregirMarcaje, useAnularEntradaComoAusencia, useDeshacerMarcaje, useRegistrarHorasExtra, useMarcarDiaTrabajado } from './useNominaMarcaje.js'
+export { useVacaciones, useCrearVacaciones, useAnularVacaciones } from './useNominaVacaciones.js'
 import {
   KEY_ASISTENCIA,
   KEY_CONFIG,
@@ -88,11 +89,16 @@ export function useActualizarConfigEmpleado() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (campos) => apiPost('/api/nomina/config-empleado/actualizar', campos),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       showToast.success('Configuración actualizada')
       qc.invalidateQueries({ queryKey: KEY_CONFIG })
       qc.invalidateQueries({ queryKey: KEY_CONFIG_BAJAS })
       qc.invalidateQueries({ queryKey: KEY_EMPLEADOS })
+      if (variables?.nombre !== undefined) {
+        qc.invalidateQueries({ queryKey: KEY_LINEAS })
+        qc.invalidateQueries({ queryKey: KEY_MARCAJE })
+        qc.invalidateQueries({ queryKey: ['nomina', 'hoja'] })
+      }
     },
     onError: (e) => showToast.error(e.message || 'Error al actualizar'),
   })

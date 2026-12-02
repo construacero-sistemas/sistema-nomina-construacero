@@ -4,7 +4,7 @@
 // aquí solo se marcan horas extras (desde 0.5h), ausencias (con/sin justificativo) o
 // días de descanso/feriados trabajados.
 import { useState } from 'react'
-import { AlertCircle, CalendarCheck2, Clock, FileCheck2, FileX2, Lock, RotateCcw, UserX } from 'lucide-react'
+import { AlertCircle, CalendarCheck2, CalendarOff, Clock, FileCheck2, FileX2, Lock, RotateCcw, UserX } from 'lucide-react'
 import { useEliminarAsistencia, useHorarios, useRegistrarAsistencia } from '../../hooks/useNomina'
 import { Modal } from '../../../compat/components/ui/Modal.jsx'
 import { capitalizarPalabras } from '../../utils/cuentasCustodiaUtils.js'
@@ -41,6 +41,7 @@ export default function AsistenciaModal({
   feriado,
   esAdmin,
   puedeGestionarNomina = false,
+  onAbrirVacaciones = null,
   onClose,
   soloLectura = false,
   horasDescansoDefault = 1,
@@ -343,6 +344,19 @@ export default function AsistenciaModal({
                 className="mt-1 w-full resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-[16px] text-slate-800 placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 sm:text-sm"
               />
             </label>
+
+            {puedeGestionarNomina && onAbrirVacaciones && (
+              <button
+                type="button"
+                onClick={() => onAbrirVacaciones({ empleado, fecha })}
+                disabled={cargando}
+                style={TACTIL}
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 text-xs font-bold text-sky-900 transition-colors hover:bg-sky-100 disabled:opacity-50"
+              >
+                <CalendarOff size={15} className="shrink-0 text-sky-700" aria-hidden="true" />
+                ¿Está de vacaciones? Registrar rango en $0
+              </button>
+            )}
           </>
         )}
 

@@ -209,4 +209,95 @@ describe('calcularLineaNomina con descanso (art. 119)', () => {
     expect(r.dias_descanso).toBe(0)
     expect(r.monto_normal_usd).toBeCloseTo(46.6667, 3)
   })
+
+  it('vacaciones semana completa (incl. sáb, dom y feriado): todo en $0, dias_vacaciones=7 y sin faltas', () => {
+    const todas = ['2026-09-10', '2026-09-11', '2026-09-12', '2026-09-13', '2026-09-14', '2026-09-15', '2026-09-16']
+    const r = calcularLineaNomina([], FRAILIN, {}, 0, 0, 0, contexto({
+      feriados: [{ fecha: '2026-09-15', laborable: false }],
+      fechasVacaciones: new Set(todas),
+    }))
+    expect(r.dias_trabajados).toBe(0)
+    expect(r.dias_descanso).toBe(0)
+    expect(r.dias_ausencia).toBe(0)
+    expect(r.dias_vacaciones).toBe(7)
+    expect(r.monto_normal_usd).toBe(0)
+    expect(r.total_bruto_usd).toBe(0)
+  })
+
+  it('semana a medias: vacaciones de miércoles a domingo → paga solo lunes y martes; sáb/dom $0 y sin faltas', () => {
+    const vac = ['2026-09-16', '2026-09-17', '2026-09-18', '2026-09-19', '2026-09-20']
+    const r = calcularLineaNomina([], FRAILIN, {}, 0, 0, 0, contexto({
+      desde: '2026-09-14',
+      hasta: '2026-09-20',
+      fechasVacaciones: new Set(vac),
+    }))
+    expect(r.dias_trabajados).toBe(2)
+    expect(r.dias_descanso).toBe(0)
+    expect(r.dias_ausencia).toBe(0)
+    expect(r.dias_vacaciones).toBe(5)
+    expect(r.monto_normal_usd).toBeCloseTo((280 / 30) * 2, 3)
+  })
+
+  it('vacaciones de miércoles a viernes → sábado y domingo fuera del rango sí se pagan', () => {
+    const vac = ['2026-09-16', '2026-09-17', '2026-09-18']
+    const r = calcularLineaNomina([], FRAILIN, {}, 0, 0, 0, contexto({
+      desde: '2026-09-14',
+      hasta: '2026-09-20',
+      fechasVacaciones: new Set(vac),
+    }))
+    expect(r.dias_trabajados).toBe(2)
+    expect(r.dias_descanso).toBe(2)
+    expect(r.dias_vacaciones).toBe(3)
+    expect(r.monto_normal_usd).toBeCloseTo((280 / 30) * 4, 3)
+  })
+
+  it('feriado no laborable dentro de vacaciones queda en $0; fuera de vacaciones sí se paga', () => {
+    const rDentro = calcularLineaNomina([], FRAILIN, {}, 0, 0, 0, contexto({
+      desde: '2026-09-14',
+      hasta: '2026-09-20',
+      feriados: [{ fecha: '2026-09-15', laborable: false }],
+      fechasVacaciones: new Set(['2026-09-15', '2026-09-16', '2026-09-17', '2026-09-18', '2026-09-19', '2026-09-20']),
+    }))
+    expect(rDentro.dias_trabajados).toBe(1)
+    expect(rDentro.dias_descanso).toBe(0)
+    expect(rDentro.monto_normal_usd).toBeCloseTo(280 / 30, 3)
+
+    const rFuera = calcularLineaNomina([], FRAILIN, {}, 0, 0, 0, contexto({
+      desde: '2026-09-14',
+      hasta: '2026-09-20',
+      feriados: [{ fecha: '2026-09-15', laborable: false }],
+      fechasVacaciones: new Set(['2026-09-16', '2026-09-17', '2026-09-18', '2026-09-19', '2026-09-20']),
+    }))
+    expect(rFuera.dias_trabajados).toBe(1)
+    expect(rFuera.dias_descanso).toBe(1)
+    expect(rFuera.monto_normal_usd).toBeCloseTo((280 / 30) * 2, 3)
+  })
+
+  it('con faltasPierde=1, los días hábiles de vacaciones NO hacen perder el descanso', () => {
+    const r = calcularLineaNomina([], FRAILIN, {}, 0, 0, 0, contexto({
+      desde: '2026-09-14',
+      hasta: '2026-09-20',
+      faltasPierde: 1,
+      fechasVacaciones: new Set(['2026-09-16', '2026-09-17', '2026-09-18']),
+    }))
+    expect(r.dias_ausencia).toBe(0)
+    expect(r.dias_descanso).toBe(2)
+  })
+
+  it('ignora filas de asistencia trabajadas (y sus horas extra) que caen dentro de vacaciones', () => {
+    const asistenciaPrevia = [
+      dia('2026-09-14', { horas_extra: 2 }),
+      dia('2026-09-15', { horas_extra: 3 }),
+      dia('2026-09-19', { es_sabado: true }),
+    ]
+    const r = calcularLineaNomina(asistenciaPrevia, FRAILIN, {}, 0, 0, 0, contexto({
+      desde: '2026-09-14',
+      hasta: '2026-09-20',
+      fechasVacaciones: new Set(['2026-09-15', '2026-09-16', '2026-09-17', '2026-09-18', '2026-09-19', '2026-09-20']),
+    }))
+    expect(r.dias_trabajados).toBe(1)
+    expect(r.horas_extra).toBe(2)
+    expect(r.dias_sabado).toBe(0)
+    expect(r.monto_normal_usd).toBeCloseTo(280 / 30, 3)
+  })
 })

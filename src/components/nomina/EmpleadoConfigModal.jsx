@@ -132,6 +132,7 @@ export default function EmpleadoConfigModal({ modo, config, empleadosYaEnNomina 
     setError('')
 
     if (!esEdicion && !empleadoId && !nombre.trim()) { setError('Escribe el nombre del empleado'); return }
+    if (esEdicion && !nombre.trim()) { setError('Escribe el nombre del empleado'); return }
     if (modalidad !== 'comision' && salarioDiaCalculado <= 0) { setError('El salario debe ser mayor a 0'); return }
 
     try {
@@ -142,8 +143,11 @@ export default function EmpleadoConfigModal({ modo, config, empleadosYaEnNomina 
         horaFin: horaFinGeneral,
       }
       if (esEdicion) {
+        const nombreLimpio = nombre.trim()
+        const nombreOriginal = String(config?.empleado?.nombre ?? '').trim()
         await actualizar.mutateAsync({
           id: config.id,
+          ...(nombreLimpio !== nombreOriginal ? { nombre: nombreLimpio } : {}),
           cargo,
           salarioDiaUsd: salarioFinal,
           ...horarioFicha,
@@ -225,6 +229,22 @@ export default function EmpleadoConfigModal({ modo, config, empleadosYaEnNomina 
         )}
 
         <div className="space-y-4 min-w-0">
+        {esEdicion && (
+          <div className="space-y-1">
+            <label htmlFor="ficha-nombre" className="text-xs font-bold text-slate-600">Nombre completo</label>
+            <input
+              id="ficha-nombre"
+              type="text"
+              value={nombre}
+              onChange={e => setNombre(e.target.value)}
+              placeholder="Nombre completo *"
+              maxLength={160}
+              className={inputCls}
+              disabled={cargando}
+            />
+          </div>
+        )}
+
         {/* Cargo y puestos */}
         <div className="space-y-2">
           <div className="space-y-1">

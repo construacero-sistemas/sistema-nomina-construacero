@@ -79,3 +79,11 @@ export {
   handleAplicarComisionesPos,
 } from './nomina.comisiones.js'
 
+export {
+  handleGetVacaciones,
+  handleCrearVacaciones,
+  handleAnularVacaciones,
+  fetchVacacionDelDia,
+  bloqueoPorVacaciones,
+} from './nomina.vacaciones.js'
+

@@ -30,6 +30,7 @@ import {
   periodoBloqueadoParaFecha,
   sinControlDeAsistencia,
 } from './nomina.asistencia.js'
+import { bloqueoPorVacaciones } from './nomina.vacaciones.js'
 
 const SELECT_ASISTENCIA = 'id,empleado_id,fecha,hora_entrada,hora_salida,horas_trabajadas,horas_normales,horas_extra,horas_descanso,es_sabado,es_domingo,es_feriado,es_ausencia,ausencia_justificada,estado_marcaje,nota'
 
@@ -45,6 +46,8 @@ async function verificarContextoDia(env, headers, operador, empleadoId, fecha, r
   if (!config) return { error: jsonError('El empleado no tiene configuración activa de nómina', 400, request) }
   const sinControl = sinControlDeAsistencia(config, request)
   if (sinControl) return { error: sinControl }
+  const vacError = await bloqueoPorVacaciones(env, headers, operador, empleadoId, fecha, request)
+  if (vacError) return { error: vacError }
 
   const [{ ok: diasOk, dias, horariosPorDia }, holiday, existing, configNomina] = await Promise.all([
     fetchDiasLaborablesEmpleado(env, headers, operador.cuenta_id, empleadoId, fecha),

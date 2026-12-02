@@ -26,6 +26,9 @@ vi.mock('../../../hooks/useNomina', () => ({
   useCrearConfigEmpleado: () => ({ mutateAsync: mocks.crear, isPending: false }),
   useActualizarConfigEmpleado: () => ({ mutateAsync: mocks.actualizar, isPending: false }),
   useGuardarHorarioEmpleado: () => ({ mutateAsync: mocks.guardarHorario, isPending: false }),
+  useVacaciones: () => ({ data: [], isLoading: false }),
+  useCrearVacaciones: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAnularVacaciones: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
 import EmpleadoConfigModal from '../EmpleadoConfigModal.jsx'
@@ -187,5 +190,24 @@ describe('Ficha de empleado — cargo, fecha y modalidad', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Guardar empleado' }))
     await waitFor(() => expect(mocks.actualizar).toHaveBeenCalledTimes(1))
     expect(mocks.actualizar.mock.calls[0][0]).toMatchObject({ horaInicio: '07:00', horaFin: '17:00', horasJornada: 8 })
+  })
+
+  it('permite editar el nombre del empleado y valida que no quede vacío', async () => {
+    renderModal()
+    const inputNombre = screen.getByLabelText('Nombre completo')
+    expect(inputNombre).toHaveValue('Niki Ramirez')
+
+    fireEvent.change(inputNombre, { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar empleado' }))
+    expect(screen.getByText('Escribe el nombre del empleado')).toBeInTheDocument()
+    expect(mocks.actualizar).not.toHaveBeenCalled()
+
+    fireEvent.change(inputNombre, { target: { value: 'Niki Lozano' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar empleado' }))
+    await waitFor(() => expect(mocks.actualizar).toHaveBeenCalledTimes(1))
+    expect(mocks.actualizar.mock.calls[0][0]).toMatchObject({
+      id: 'cfg-1',
+      nombre: 'Niki Lozano',
+    })
   })
 })

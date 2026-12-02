@@ -25,6 +25,7 @@ describe('cálculo automático (soloSiCambio)', () => {
       { match: '/nomina_config_empleado', respond: [{ empleado_id: IDS.empleado, cargo: 'Almacenista', salario_dia_usd: 30, horas_jornada: 8 }] },
       { match: '/nomina_horarios', respond: [] },
       { match: '/nomina_feriados', respond: [] },
+      { match: '/nomina_vacaciones', respond: [] },
       { match: '/configuracion_negocio', respond: [{ nomina_descanso_remunerado: false }] },
       { match: '/registro_asistencia', respond: asistencia },
       { match: '/nomina_lineas', method: 'GET', respond: guardadas },

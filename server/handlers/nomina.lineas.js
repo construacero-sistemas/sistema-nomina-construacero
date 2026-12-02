@@ -21,7 +21,7 @@ import {
 // Campos de un recibo (pantalla y PDF). Compartidos por el listado del período y
 // por los recibos de un trabajador.
 const SELECT_RECIBO = 'id,empleado_id,cargo_snap,salario_dia_usd_snap,horas_jornada_snap,' +
-    'dias_trabajados,horas_normales,horas_extra,dias_sabado,dias_feriado,dias_ausencia,dias_descanso,' +
+    'dias_trabajados,horas_normales,horas_extra,dias_sabado,dias_feriado,dias_ausencia,dias_descanso,dias_vacaciones,' +
     'monto_normal_usd,monto_extra_usd,monto_sabado_usd,monto_feriado_usd,bonos_usd,bono_semanal_usd,sueldo_semanal_usd,' +
     'deducciones_usd,comisiones_pos_usd,comisiones_despachos_ids,total_bruto_usd,total_neto_usd,nota_bonos,nota_deducciones,pagado,' +
     'pagado_en,pagado_por_nombre,referencia_pago,tasa_pago_usd_ves,total_pagado_bs,' +
@@ -47,13 +47,14 @@ export async function handleGetLineas(request, env) {
   const urlLineas = select => `${env.SUPABASE_URL}/rest/v1/nomina_lineas?periodo_id=eq.${periodoId}` +
     `${nominaTenantFilter(operador.cuenta_id)}&select=${select}&order=empleado(nombre).asc&limit=500`
   // Si a la base le falta una migración (257: descuentos, 262: dias_descanso,
-  // 268: bono y sueldo semanal), se retira solo lo que falta y el listado sigue.
+  // 268: bono y sueldo semanal, 271: dias_vacaciones), se retira solo lo que falta y el listado sigue.
   let select = selectConDescuentos
   let response = await fetch(urlLineas(select), { headers })
-  for (let intento = 0; intento < 3 && response.status === 400; intento += 1) {
+  for (let intento = 0; intento < 4 && response.status === 400; intento += 1) {
     const detalle = await response.text().catch(() => '')
     if (detalle.includes('nomina_descuentos')) select = select.replace(/,descuentos:nomina_descuentos\([^)]*\)/, '')
     else if (detalle.includes('dias_descanso')) select = select.replace(',dias_descanso', '')
+    else if (detalle.includes('dias_vacaciones')) select = select.replace(',dias_vacaciones', '')
     else if (detalle.includes('bono_semanal_usd') || detalle.includes('sueldo_semanal_usd')) select = select.replace(',bono_semanal_usd,sueldo_semanal_usd', '')
     else break
     response = await fetch(urlLineas(select), { headers })
@@ -201,10 +202,17 @@ export async function handleGetRecibosEmpleado(request, env) {
   if (!empleadoId || !isValidUuid(empleadoId)) return jsonError('empleadoId inválido', 400, request)
   const pagina = Math.max(1, Math.min(500, Number.parseInt(params.get('pagina') || '1', 10) || 1))
   const porPagina = 10
-  const select = `${SELECT_RECIBO},periodo:nomina_periodos!periodo_id(id,nombre,desde,hasta,estado)`
-  const url = `${env.SUPABASE_URL}/rest/v1/nomina_lineas?empleado_id=eq.${empleadoId}${nominaTenantFilter(operador.cuenta_id)}` +
-    `&select=${select}&order=periodo(desde).desc&limit=${porPagina + 1}&offset=${(pagina - 1) * porPagina}`
-  const response = await fetch(url, { headers })
+  let select = `${SELECT_RECIBO},periodo:nomina_periodos!periodo_id(id,nombre,desde,hasta,estado)`
+  const urlRecibos = sel => `${env.SUPABASE_URL}/rest/v1/nomina_lineas?empleado_id=eq.${empleadoId}${nominaTenantFilter(operador.cuenta_id)}` +
+    `&select=${sel}&order=periodo(desde).desc&limit=${porPagina + 1}&offset=${(pagina - 1) * porPagina}`
+  let response = await fetch(urlRecibos(select), { headers })
+  if (response.status === 400) {
+    const detalle = await response.text().catch(() => '')
+    if (detalle.includes('dias_vacaciones')) {
+      select = select.replace(',dias_vacaciones', '')
+      response = await fetch(urlRecibos(select), { headers })
+    }
+  }
   if (!response.ok) return jsonError('No se pudieron leer los recibos del trabajador', 500, request)
   const filas = await response.json() ?? []
   return json({ recibos: filas.slice(0, porPagina), pagina, hayMas: filas.length > porPagina }, 200, request)

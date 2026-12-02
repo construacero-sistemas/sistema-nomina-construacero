@@ -3,11 +3,12 @@
 import { useState, useMemo } from 'react'
 import {
   Users, Plus, Pencil, DollarSign, Clock, Briefcase, Search, RotateCcw,
-  AlertTriangle, CalendarDays, Sparkles, Filter, Trash2
+  AlertTriangle, CalendarDays, CalendarOff, Sparkles, Filter, Trash2
 } from 'lucide-react'
-import { useNominaEmpleados, useConfigEmpleados, useActualizarConfigEmpleado, useEliminarConfigEmpleado, useAsistencia, useConfigNomina, useFeriados } from '../../hooks/useNomina'
+import { useNominaEmpleados, useConfigEmpleados, useActualizarConfigEmpleado, useEliminarConfigEmpleado, useAsistencia, useConfigNomina, useFeriados, useVacaciones } from '../../hooks/useNomina'
 import useReglasLey from '../../hooks/useReglasLey.js'
 import { semanaDeConfig, rangoSemana } from '../../../server/lib/nominaSemana.js'
+import { vacacionActiva } from '../../../server/lib/nominaVacaciones.js'
 import { fechaOperativaHoy } from '../../utils/fechaOperativa.js'
 import { resumenSalario, avanceSemanaPorEmpleado } from '../../utils/resumenFichaEmpleado.js'
 import Skeleton from '../../../compat/components/ui/Skeleton.jsx'
@@ -15,6 +16,7 @@ import EmptyState from '../../../compat/components/ui/EmptyState.jsx'
 import KpiCard from '../../../compat/components/ui/KpiCard.jsx'
 
 import EmpleadoConfigModal from './EmpleadoConfigModal'
+import VacacionesModal from './VacacionesModal.jsx'
 import ComisionPagoModal from './ComisionPagoModal.jsx'
 import { VENDEDORES_EN_NOMINA } from '../../config/comisionesVendedores.js'
 import EmpleadoBajaModal from './EmpleadoBajaModal.jsx'
@@ -51,6 +53,7 @@ export default function TabEmpleados({ esAdmin, puedePagarComision: puedePagarCo
   const actualizarConfig = useActualizarConfigEmpleado()
   const eliminarConfig = useEliminarConfigEmpleado()
   const [modal, setModal] = useState(null)
+  const [modalVacaciones, setModalVacaciones] = useState(null)
   const [modalComision, setModalComision] = useState(null)
   const [empleadoParaBaja, setEmpleadoParaBaja] = useState(null)
   const [empleadoParaEliminar, setEmpleadoParaEliminar] = useState(null)
@@ -69,10 +72,11 @@ export default function TabEmpleados({ esAdmin, puedePagarComision: puedePagarCo
   const semanaActual = useMemo(() => rangoSemana(hoyIso, semanaDeConfig(configNomina || {}).inicio), [configNomina, hoyIso])
   const { data: asistenciaSemana } = useAsistencia({ desde: semanaActual.desde, hasta: semanaActual.hasta })
   const { data: feriadosSemana = [] } = useFeriados(semanaActual.desde, semanaActual.hasta)
+  const { data: vacacionesSemana = [] } = useVacaciones({ desde: semanaActual.desde, hasta: semanaActual.hasta })
   const avancePorEmpleado = useMemo(() => avanceSemanaPorEmpleado(
     asistenciaSemana?.registros,
-    { empleados: configs, desde: semanaActual.desde, hasta: semanaActual.hasta, feriados: feriadosSemana },
-  ), [asistenciaSemana, configs, semanaActual, feriadosSemana])
+    { empleados: configs, desde: semanaActual.desde, hasta: semanaActual.hasta, feriados: feriadosSemana, vacaciones: vacacionesSemana },
+  ), [asistenciaSemana, configs, semanaActual, feriadosSemana, vacacionesSemana])
   const bajas   = useMemo(() => (allConfigs || []).filter(c => c.activo === false), [allConfigs])
 
   const empleadosYaConfigurados = useMemo(() => {
@@ -286,13 +290,15 @@ export default function TabEmpleados({ esAdmin, puedePagarComision: puedePagarCo
               config={c}
               esAdmin={esAdmin}
               resumen={resumenSalario({ salarioDia: c.salario_dia_usd, horasJornada: c.horas_jornada, divisorMensual, configNomina })}
-              avance={asistenciaSemana && c.controla_asistencia !== false ? (avancePorEmpleado.get(c.empleado_id) || { trabajados: 0, descansoTrabajados: 0, faltas: 0 }) : null}
+              avance={asistenciaSemana && c.controla_asistencia !== false ? (avancePorEmpleado.get(c.empleado_id) || { trabajados: 0, descansoTrabajados: 0, faltas: 0, vacaciones: 0 }) : null}
+              vacacionHoy={vacacionActiva(vacacionesSemana, c.empleado_id, hoyIso)}
               semanaActual={semanaActual}
               puedeGestionar={puedeGestionarNomina}
               puedePagarComision={puedePagarComision}
               mostrarMontos={esAdmin}
               cargando={actualizarConfig.isPending}
               onEditar={() => setModal({ modo: 'editar', config: c })}
+              onVacaciones={() => setModalVacaciones(c)}
               onPagarComision={() => setModalComision(c)}
               onDarDeBaja={() => setEmpleadoParaBaja(c)}
               onCambiarAsistencia={valor => cambiarAsistencia(c, valor)}
@@ -307,6 +313,13 @@ export default function TabEmpleados({ esAdmin, puedePagarComision: puedePagarCo
           config={modal.config}
           empleadosYaEnNomina={Array.from(empleadosYaConfigurados)}
           onClose={() => setModal(null)}
+        />
+      )}
+
+      {modalVacaciones && (
+        <VacacionesModal
+          empleadoInicial={modalVacaciones}
+          onClose={() => setModalVacaciones(null)}
         />
       )}
 
@@ -404,12 +417,13 @@ function EmpleadoBajaCard({ config, puedeGestionar, cargando, onReactivar, onEli
   )
 }
 
-function EmpleadoNominaCard({ config, resumen, avance = null, semanaActual = null, puedeGestionar = false, puedePagarComision = false, mostrarMontos = true, cargando = false, onEditar, onPagarComision, onDarDeBaja, onCambiarAsistencia }) {
+function EmpleadoNominaCard({ config, resumen, avance = null, vacacionHoy = null, semanaActual = null, puedeGestionar = false, puedePagarComision = false, mostrarMontos = true, cargando = false, onEditar, onVacaciones, onPagarComision, onDarDeBaja, onCambiarAsistencia }) {
   const nombre = capitalizarPalabras(config.empleado?.nombre) || 'Sin nombre'
   const esVendedorRol = esVendedor(config)
   const diasPorSemana = Array.isArray(config.dias_laborables) && config.dias_laborables.length ? config.dias_laborables.length : 5
   const ingreso = config.fecha_ingreso ? String(config.fecha_ingreso).slice(0, 10) : null
   const ingresoReciente = Boolean(ingreso && semanaActual?.desde && ingreso > semanaActual.desde && ingreso <= semanaActual.hasta)
+  const hastaVac = vacacionHoy?.hasta ? `${String(vacacionHoy.hasta).slice(8, 10)}/${String(vacacionHoy.hasta).slice(5, 7)}` : null
   const color = esVendedorRol ? '#0d2238' : '#1B365D'
 
   return (
@@ -441,6 +455,11 @@ function EmpleadoNominaCard({ config, resumen, avance = null, semanaActual = nul
       </div>
 
       <div className="px-3 pt-2 pb-1.5 space-y-1.5 text-xs text-slate-500">
+        {hastaVac && (
+          <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+            De vacaciones hasta {hastaVac}
+          </span>
+        )}
         <div className="flex items-start gap-1.5 text-[11px] text-slate-500">
           <CalendarDays size={11} className="mt-0.5 shrink-0" />
           <span>
@@ -542,6 +561,16 @@ function EmpleadoNominaCard({ config, resumen, avance = null, semanaActual = nul
             >
               <Trash2 size={12} />
               <span className="hidden sm:inline">Baja</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onVacaciones}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-sky-700 bg-sky-50 hover:bg-sky-100 transition-colors"
+              title="Registrar o ver vacaciones"
+            >
+              <CalendarOff size={12} />
+              <span>Vacaciones</span>
             </button>
 
             <button

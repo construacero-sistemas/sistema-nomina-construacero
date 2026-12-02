@@ -3,6 +3,7 @@ import { json, jsonError, isValidUuid } from '../lib/utils.js'
 import { validateOperator } from '../lib/auth.js'
 import { registrarAuditoria } from '../lib/audit.js'
 import { calcularLineaNomina, esJornadaAbierta } from '../lib/nominaUtils.js'
+import { fechasVacacionesEmpleado } from '../lib/nominaVacaciones.js'
 import { nominaTenantFilter } from '../lib/nominaTenant.js'
 import { diasLaborablesResueltos, fetchDiasLaborablesPorEmpleado } from '../lib/nominaHorarios.js'
 import { reglasLeyDeConfig } from '../lib/nominaReglasLey.js'
@@ -111,7 +112,7 @@ export async function handleAsegurarSemanaActual(request, env) {
 // Campos que produce el cálculo: si ninguno cambió, recalcular no aporta nada.
 const CAMPOS_CALCULADOS = [
   'cargo_snap', 'salario_dia_usd_snap', 'horas_jornada_snap', 'dias_trabajados', 'horas_normales', 'horas_extra',
-  'dias_sabado', 'dias_feriado', 'dias_ausencia', 'dias_descanso', 'monto_normal_usd', 'monto_extra_usd',
+  'dias_sabado', 'dias_feriado', 'dias_ausencia', 'dias_descanso', 'dias_vacaciones', 'monto_normal_usd', 'monto_extra_usd',
   'monto_sabado_usd', 'monto_feriado_usd', 'total_bruto_usd', 'total_neto_usd', 'bono_semanal_usd', 'sueldo_semanal_usd',
 ]
 
@@ -161,7 +162,7 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
   const [period] = periodResponse.ok ? await periodResponse.json() : []
   if (!period) return jsonError('Período no encontrado', 404, request)
   if (period.estado !== 'abierto') return jsonError(`El período está ${period.estado}; reábrelo para recalcular`, 400, request)
-  const [configResponse, payrollConfig, attendanceResponse, previousResponse, horarios, feriadosResponse] = await Promise.all([
+  const [configResponse, payrollConfig, attendanceResponse, previousResponse, horarios, feriadosResponse, vacacionesResponse] = await Promise.all([
     fetch(`${env.SUPABASE_URL}/rest/v1/nomina_config_empleado?activo=eq.true${account}&select=empleado_id,cargo,salario_dia_usd,horas_jornada,controla_asistencia,fecha_ingreso`, { headers }),
     fetchConfigNomina(env, headers, operador.cuenta_id),
     // El contrato del motor (lib/nominaUtils.js) exige estas columnas: sin ellas el
@@ -174,6 +175,7 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
     // (vigentes al cierre del período) y cuáles son feriados no laborables.
     fetchDiasLaborablesPorEmpleado(env, headers, operador.cuenta_id, { fecha: period.hasta }),
     fetch(`${env.SUPABASE_URL}/rest/v1/nomina_feriados?fecha=gte.${period.desde}&fecha=lte.${period.hasta}${account}&select=fecha,laborable&limit=400`, { headers }),
+    fetch(`${env.SUPABASE_URL}/rest/v1/nomina_vacaciones?anulada=eq.false&desde=lte.${period.hasta}&hasta=gte.${period.desde}${account}&select=empleado_id,desde,hasta,anulada&limit=500`, { headers }),
   ])
   if (!configResponse.ok) return jsonError('Error al leer empleados', 500, request)
   if (!attendanceResponse.ok) return jsonError('Error al leer asistencia', 500, request)
@@ -182,6 +184,17 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
   // calcular que liquidar sin el descanso que exige la ley.
   if (!horarios.ok) return jsonError('No se pudieron leer los días que trabaja cada persona', 500, request)
   if (!feriadosResponse.ok) return jsonError('No se pudieron leer los feriados del período', 500, request)
+  let vacaciones = []
+  if (vacacionesResponse.ok) {
+    vacaciones = await vacacionesResponse.json() ?? []
+  } else {
+    const detalleVac = await vacacionesResponse.text().catch(() => '')
+    if (vacacionesResponse.status === 404 || detalleVac.includes('PGRST205') || detalleVac.includes('42P01') || detalleVac.includes('nomina_vacaciones')) {
+      console.warn('[nomina] Falta la migración 271 (vacaciones); se calcula sin días de vacaciones')
+    } else {
+      return jsonError('No se pudieron leer las vacaciones del período', 500, request)
+    }
+  }
   const feriados = await feriadosResponse.json()
   const hoy = fechaOperativaNomina(env)
   // Reglas de la ley editables en Configuración (migración 263).
@@ -190,9 +203,19 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
   const attendance = await attendanceResponse.json()
   const previous = await previousResponse.json()
   if (!employees.length) return jsonError('No hay empleados activos con configuración de nómina', 400, request)
+  const vacPorEmpleado = new Map()
+  for (const config of employees) {
+    vacPorEmpleado.set(config.empleado_id, fechasVacacionesEmpleado(vacaciones, config.empleado_id, period.desde, period.hasta))
+  }
+  for (const row of attendance) {
+    if (!vacPorEmpleado.has(row.empleado_id)) {
+      vacPorEmpleado.set(row.empleado_id, fechasVacacionesEmpleado(vacaciones, row.empleado_id, period.desde, period.hasta))
+    }
+  }
+  const attendanceSinVacaciones = attendance.filter(row => !vacPorEmpleado.get(row.empleado_id)?.has(String(row.fecha || '').slice(0, 10)))
   // Jornadas abiertas: nadie cobra ni queda como ausente hasta que el operador
   // corrija el marcaje o confirme explícitamente que se liquidan sin pago.
-  const jornadasAbiertas = attendance.filter(esJornadaAbierta)
+  const jornadasAbiertas = attendanceSinVacaciones.filter(esJornadaAbierta)
   if (jornadasAbiertas.length && confirmarJornadasAbiertas !== true) {
     const ids = [...new Set(jornadasAbiertas.map(jornada => jornada.empleado_id))]
     const nombres = new Map()
@@ -216,7 +239,7 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
     }, 409, request)
   }
   const byEmployee = new Map()
-  for (const row of attendance) {
+  for (const row of attendanceSinVacaciones) {
     if (!byEmployee.has(row.empleado_id)) byEmployee.set(row.empleado_id, [])
     byEmployee.get(row.empleado_id).push(row)
   }
@@ -225,10 +248,11 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
   // Cada recibo guarda el bono y el sueldo semanal que le tocaron (migración 268).
   const diasPorEmpleado = new Map(employees.map(config => [config.empleado_id,
     (horarios.porEmpleado.get(config.empleado_id) || diasLaborablesResueltos([], null, reglas.diasLaborablesDefault)).dias]))
-  const descansosTrabajados = contarDescansosTrabajados(attendance, diasPorEmpleado)
+  const descansosTrabajados = contarDescansosTrabajados(attendanceSinVacaciones, diasPorEmpleado)
   const semanas = semanasDelPeriodo(period.desde, period.hasta)
   const lines = employees.map(config => {
     const old = previousByEmployee.get(config.empleado_id) || {}
+    const fechasVacaciones = vacPorEmpleado.get(config.empleado_id) || new Set()
     const calculation = calcularLineaNomina(
       byEmployee.get(config.empleado_id) || [],
       config,
@@ -248,6 +272,7 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
         fechaIngreso: config.fecha_ingreso || null,
         descansoRemunerado: reglas.descansoRemunerado,
         faltasPierde: reglas.faltasPierdeDescanso,
+        fechasVacaciones,
       },
     )
     const reparto = repartoSemana({
@@ -278,10 +303,10 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
   if (toInsert.length) {
     const upsert = filas => fetch(`${env.SUPABASE_URL}/rest/v1/nomina_lineas?on_conflict=periodo_id,empleado_id`, { method: 'POST', headers: svcHeaders(env, 'resolution=merge-duplicates,return=minimal'), body: JSON.stringify(filas) })
     let insertResponse = await upsert(toInsert)
-    // Columnas informativas que una base atrasada puede no tener: 262 (dias_descanso)
-    // y 268 (bono y sueldo semanal). El dinero ya va en los montos: se guarda sin ellas.
+    // Columnas informativas que una base atrasada puede no tener: 262 (dias_descanso),
+    // 268 (bono y sueldo semanal) y 271 (dias_vacaciones). El dinero ya va en los montos: se guarda sin ellas.
     let filas = toInsert
-    for (let intento = 0; intento < 2 && !insertResponse.ok; intento += 1) {
+    for (let intento = 0; intento < 3 && !insertResponse.ok; intento += 1) {
       const detalle = await insertResponse.text().catch(() => '')
       if (detalle.includes('bono_semanal_usd') || detalle.includes('sueldo_semanal_usd')) {
         console.warn('[nomina] Falta la migración 268 (bono semanal); se guarda sin el reparto sueldo/bono')
@@ -289,6 +314,9 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
       } else if (detalle.includes('dias_descanso')) {
         console.warn('[nomina] Falta la migración 262 (dias_descanso); se guarda sin el conteo de descanso')
         filas = filas.map(({ dias_descanso: _omitido, ...resto }) => resto)
+      } else if (detalle.includes('dias_vacaciones')) {
+        console.warn('[nomina] Falta la migración 271 (dias_vacaciones); se guarda sin el conteo de vacaciones')
+        filas = filas.map(({ dias_vacaciones: _vac, ...resto }) => resto)
       } else break
       insertResponse = await upsert(filas)
     }

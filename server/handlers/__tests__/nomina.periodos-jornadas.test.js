@@ -31,6 +31,7 @@ const rutasLectura = [
   ]},
   { match: '/nomina_horarios', respond: [] },
   { match: '/nomina_feriados', respond: [] },
+  { match: '/nomina_vacaciones', respond: [] },
   // Solo se mira la jornada abierta: sin descanso pagado para aislarla.
   { match: '/configuracion_negocio',  respond: [{ nomina_descanso_remunerado: false }] },
   { match: '/registro_asistencia',    respond: [jornadaAbierta] },

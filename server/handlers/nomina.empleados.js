@@ -160,15 +160,16 @@ export async function handleCrearConfigEmpleado(request, env) {
 export async function handleActualizarConfigEmpleado(request, env) {
   const v = await validateOperator(request, env)
   if (v.error) return v.error
-  const { operador } = v
+  const { operador, headers } = v
   const denegadoAdmin = requireCapacidad(operador, 'administrarNomina', request)
   if (denegadoAdmin) return denegadoAdmin
   const tenantError = tenantGuard(operador, request)
   if (tenantError) return tenantError
   let body
   try { body = await request.json() } catch { return jsonError('Body inválido', 400, request) }
-  const { id, cargo, fechaIngreso, salarioDiaUsd, horasJornada, horaInicio, horaFin, activo, posVendedorId, controlaAsistencia } = body || {}
+  const { id, nombre, cargo, fechaIngreso, salarioDiaUsd, horasJornada, horaInicio, horaFin, activo, posVendedorId, controlaAsistencia } = body || {}
   if (!id || !isValidUuid(id)) return jsonError('id inválido', 400, request)
+  if (nombre !== undefined && (typeof nombre !== 'string' || !nombre.trim() || nombre.trim().length > 160)) return jsonError('nombre inválido', 400, request)
   if (posVendedorId !== undefined && posVendedorId !== null && posVendedorId !== '' && !isValidUuid(posVendedorId)) return jsonError('posVendedorId inválido', 400, request)
   if (!booleanNominaValido(activo)) return jsonError('activo inválido', 400, request)
   if (!booleanNominaValido(controlaAsistencia)) return jsonError('controlaAsistencia inválido', 400, request)
@@ -188,22 +189,47 @@ export async function handleActualizarConfigEmpleado(request, env) {
   if (activo !== undefined) fields.activo = activo
   if (controlaAsistencia !== undefined) fields.controla_asistencia = controlaAsistencia
   if (posVendedorId !== undefined) fields.pos_vendedor_id = posVendedorId || null
-  if (!Object.keys(fields).length) return jsonError('Nada que actualizar', 400, request)
-  const response = await fetch(`${env.SUPABASE_URL}/rest/v1/nomina_config_empleado?id=eq.${id}${nominaTenantFilter(operador.cuenta_id)}`, {
-    method: 'PATCH', headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(fields),
-  })
-  if (!response.ok) {
-    const detalle = await response.text().catch(() => '')
-    // Migración 246 pendiente: se avisa con claridad en vez de reportar un error
-    // genérico, porque el arreglo es aplicar la migración, no reintentar.
-    if (detalle.includes('controla_asistencia')) {
-      return jsonError('Falta aplicar la migración 246 (columna controla_asistencia) antes de cambiar el control de asistencia', 409, request)
+  if (!Object.keys(fields).length && nombre === undefined) return jsonError('Nada que actualizar', 400, request)
+
+  const tenantFilter = nominaTenantFilter(operador.cuenta_id)
+  let row = null
+  if (Object.keys(fields).length) {
+    const response = await fetch(`${env.SUPABASE_URL}/rest/v1/nomina_config_empleado?id=eq.${id}${tenantFilter}`, {
+      method: 'PATCH', headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(fields),
+    })
+    if (!response.ok) {
+      const detalle = await response.text().catch(() => '')
+      // Migración 246 pendiente: se avisa con claridad en vez de reportar un error
+      // genérico, porque el arreglo es aplicar la migración, no reintentar.
+      if (detalle.includes('controla_asistencia')) {
+        return jsonError('Falta aplicar la migración 246 (columna controla_asistencia) antes de cambiar el control de asistencia', 409, request)
+      }
+      return jsonError('Error al actualizar config', 500, request)
     }
-    return jsonError('Error al actualizar config', 500, request)
+    ;[row] = await response.json()
+  } else {
+    const lookup = await fetch(`${env.SUPABASE_URL}/rest/v1/nomina_config_empleado?id=eq.${id}${tenantFilter}&select=id,empleado_id&limit=1`, { headers })
+    if (!lookup.ok) return jsonError('Error al consultar config', 500, request)
+    ;[row] = await lookup.json()
   }
-  const [row] = await response.json()
   if (!row) return jsonError('Configuración no encontrada', 404, request)
-  return json({ ok: true, config: row }, 200, request)
+
+  let nombreActualizado
+  if (nombre !== undefined) {
+    nombreActualizado = nombre.trim()
+    const empRes = await fetch(
+      `${env.SUPABASE_URL}/rest/v1/clientes?id=eq.${row.empleado_id}&tipo_cliente=eq.personal${tenantFilter}`,
+      {
+        method: 'PATCH',
+        headers: svcHeaders(env, 'return=representation'),
+        body: JSON.stringify({ nombre: nombreActualizado }),
+      },
+    )
+    if (!empRes.ok) return jsonError('No se pudo actualizar el nombre del empleado', 500, request)
+    clearEgressCache()
+  }
+
+  return json({ ok: true, config: row, ...(nombreActualizado !== undefined ? { nombre: nombreActualizado } : {}) }, 200, request)
 }
 
 export async function handleEliminarConfigEmpleado(request, env) {

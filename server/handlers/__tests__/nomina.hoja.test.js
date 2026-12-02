@@ -29,6 +29,7 @@ function rutas({ periodo = [PERIODO], lineas = [linea], asistencias = [sabado] }
     { match: '/nomina_lineas', respond: lineas },
     { match: '/registro_asistencia', respond: asistencias },
     { match: '/nomina_horarios', respond: [] },
+    { match: '/nomina_vacaciones', respond: [] },
     { match: '/configuracion_negocio', respond: [{ nomina_divisor_mensual: 30, nomina_dias_laborables_default: [1, 2, 3, 4, 5] }] },
   ]
 }
@@ -77,6 +78,7 @@ describe('hoja semanal del período', () => {
       } },
       { match: '/registro_asistencia', respond: [sabado] },
       { match: '/nomina_horarios', respond: [] },
+      { match: '/nomina_vacaciones', respond: [] },
       { match: '/configuracion_negocio', respond: [{}] },
     ])
     const { status, body } = await readResponse(await H.handleGetHojaSemanal(pedir(), ENV))
@@ -91,6 +93,7 @@ describe('hoja semanal del período', () => {
       { match: '/nomina_lineas', respond: { __raw: { error: 'x' }, ok: false, status: 500 } },
       { match: '/registro_asistencia', respond: [] },
       { match: '/nomina_horarios', respond: [] },
+      { match: '/nomina_vacaciones', respond: [] },
       { match: '/configuracion_negocio', respond: [{}] },
     ])
     expect((await readResponse(await H.handleGetHojaSemanal(pedir(), ENV))).status).toBe(500)

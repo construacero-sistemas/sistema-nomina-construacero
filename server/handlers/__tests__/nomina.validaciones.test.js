@@ -285,4 +285,30 @@ describe('config de empleado', () => {
     )
     expect(enviado.salario_dia_usd).toBe(0)
   })
+
+  it('actualizar nombre del empleado edita clientes filtrado por cuenta_id y rechaza nombre vacío', async () => {
+    mock = installFetchMock([])
+    const bad = await readResponse(await H.handleActualizarConfigEmpleado(
+      makeRequest({ id: IDS.config, nombre: '   ' }), ENV,
+    ))
+    expect(bad.status).toBe(400)
+    expect(mock.calls).toHaveLength(0)
+
+    mock.restore()
+    let patchCliente = null
+    mock = installFetchMock([
+      { match: '/nomina_config_empleado', method: 'GET', respond: [{ id: IDS.config, empleado_id: IDS.empleado }] },
+      { match: '/clientes', method: 'PATCH', respond: (url, init) => {
+        patchCliente = { url, body: JSON.parse(init.body) }
+        return [{ id: IDS.empleado, nombre: 'Frailin Lozano' }]
+      }},
+    ])
+    const res = await readResponse(await H.handleActualizarConfigEmpleado(
+      makeRequest({ id: IDS.config, nombre: '  Frailin Lozano  ' }), ENV,
+    ))
+    expect(res.status).toBe(200)
+    expect(res.body.nombre).toBe('Frailin Lozano')
+    expect(patchCliente.url).toContain(`cuenta_id=eq.${OPERADORES.administracion.cuenta_id}`)
+    expect(patchCliente.body).toEqual({ nombre: 'Frailin Lozano' })
+  })
 })

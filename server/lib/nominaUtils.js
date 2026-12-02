@@ -2,7 +2,7 @@
 // Motor de cálculo de nómina: campos de asistencia + línea de liquidación.
 // Se usa desde api/handlers/nomina.js para calcular antes de insertar.
 
-import { calcularDescansoRemunerado, diasHabilesPresuntos, esDescansoSinTrabajo, esFaltaJustificada } from './nominaDescanso.js'
+import { calcularDescansoRemunerado, diasHabilesPresuntos, esDescansoSinTrabajo, esFaltaJustificada, normalizarFechasVacaciones } from './nominaDescanso.js'
 import { diaSemanaDeFecha, trabajaEnFecha } from './nominaHorarios.js'
 
 /**
@@ -103,7 +103,7 @@ export function esJornadaAbierta(asistencia) {
  * @param {number} deduccionesUsd - ajuste manual
  * @param {number} comisionesPosUsd
  * @param {object|null} contexto   - período para el descanso remunerado (art. 119):
- *   `{ desde, hasta, diasLaborables, feriados, hoy, fechaIngreso }`. Sin contexto
+ *   `{ desde, hasta, diasLaborables, feriados, hoy, fechaIngreso, fechasVacaciones }`. Sin contexto
  *   no se paga descanso (comportamiento anterior, usado por pruebas y conciliación).
  */
 export function calcularLineaNomina(asistencias, configEmpleado, configNomina, bonosUsd = 0, deduccionesUsd = 0, comisionesPosUsd = 0, contexto = null) {
@@ -139,12 +139,19 @@ export function calcularLineaNomina(asistencias, configEmpleado, configNomina, b
   let diasAusencia   = 0
   let diasJustificados = 0
 
+  const vac = normalizarFechasVacaciones(contexto?.fechasVacaciones)
+  const asistenciasEfectivas = vac.size
+    ? (asistencias || []).filter(a => !vac.has(String(a?.fecha || '').slice(0, 10)))
+    : (asistencias || [])
+
   // Art. 119: los descansos y feriados se pagan aunque no se trabajen. Una fila
   // de esos días registrada sin trabajo no suma como día trabajado: ya la cubre
   // el descanso pagado (evita pagar dos veces el mismo domingo o feriado).
   // `descansoRemunerado: false` (Configuración) apaga la regla: cálculo anterior.
   const usaDescanso = Boolean(contexto) && contexto.descansoRemunerado !== false
-  const descanso = usaDescanso ? calcularDescansoRemunerado({ ...contexto, asistencias }) : null
+  const descanso = usaDescanso
+    ? calcularDescansoRemunerado({ ...contexto, asistencias: asistenciasEfectivas, fechasVacaciones: vac })
+    : null
   const esDiaDeDescanso = fila => usaDescanso && (fila.es_domingo || fila.es_feriado
     || (fila.fecha && !trabajaEnFecha(contexto.diasLaborables, String(fila.fecha).slice(0, 10))))
 
@@ -159,7 +166,7 @@ export function calcularLineaNomina(asistencias, configEmpleado, configNomina, b
   //      jornadas, para que nadie cobre (ni deje de cobrar) por accidente.
   // Un día cerrado o un registro manual sin horas se siguen pagando como día
   // trabajado, que es el comportamiento histórico.
-  for (const a of asistencias) {
+  for (const a of asistenciasEfectivas) {
     if (a.es_ausencia) {
       // Regla del usuario (19/11/2026): la falta CON justificativo se paga con el
       // salario diario (sin horas extra); la que no lo tiene descuenta solo ese día.
@@ -190,7 +197,7 @@ export function calcularLineaNomina(asistencias, configEmpleado, configNomina, b
   // Asistencia por defecto (Opción A, 24/11/2026): todo día hábil del período
   // sin registro explícito en DB cuenta como trabajado con su horario del día.
   if (contexto) {
-    const presuntos = diasHabilesPresuntos({ ...contexto, asistencias })
+    const presuntos = diasHabilesPresuntos({ ...contexto, asistencias: asistenciasEfectivas, fechasVacaciones: vac })
     for (const p of presuntos) {
       diasTrabajados += 1
       const dow = diaSemanaDeFecha(p.fecha)
@@ -201,6 +208,19 @@ export function calcularLineaNomina(asistencias, configEmpleado, configNomina, b
         diasSabado += 1
         if (!p.esFeriadoLaborable) diasSabadoSinFeriado += 1
       }
+    }
+  }
+
+  let diasVacaciones = 0
+  if (contexto && vac.size) {
+    const desdeCtx = contexto.desde ? String(contexto.desde).slice(0, 10) : null
+    const hastaCtx = contexto.hasta ? String(contexto.hasta).slice(0, 10) : null
+    const ingresoCtx = contexto.fechaIngreso ? String(contexto.fechaIngreso).slice(0, 10) : null
+    for (const fechaVac of vac) {
+      if (desdeCtx && fechaVac < desdeCtx) continue
+      if (hastaCtx && fechaVac > hastaCtx) continue
+      if (ingresoCtx && fechaVac < ingresoCtx) continue
+      diasVacaciones += 1
     }
   }
 
@@ -250,6 +270,7 @@ export function calcularLineaNomina(asistencias, configEmpleado, configNomina, b
     dias_feriado:         diasFeriado,
     dias_ausencia:        diasAusencia,
     dias_descanso:        diasDescanso,
+    dias_vacaciones:      diasVacaciones,
     monto_normal_usd:     montoNormal,
     monto_extra_usd:      montoExtra,
     monto_sabado_usd:     montoSabado,

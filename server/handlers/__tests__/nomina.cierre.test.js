@@ -23,6 +23,7 @@ function rutasAbierto({ asistencia = [], rpc = { recibos_marcados: 1 } } = {}) {
     { match: '/nomina_config_empleado', respond: [empleado] },
     { match: '/nomina_horarios', respond: [] },
     { match: '/nomina_feriados', respond: [] },
+    { match: '/nomina_vacaciones', respond: [] },
     { match: '/configuracion_negocio', respond: [{ nomina_descanso_remunerado: false }] },
     { match: '/registro_asistencia', respond: asistencia },
     { match: '/clientes', respond: [] },

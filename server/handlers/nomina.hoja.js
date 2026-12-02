@@ -10,9 +10,10 @@ import { nominaTenantFilter } from '../lib/nominaTenant.js'
 import { diasLaborablesResueltos, fetchDiasLaborablesPorEmpleado } from '../lib/nominaHorarios.js'
 import { reglasLeyDeConfig } from '../lib/nominaReglasLey.js'
 import { armarHojaSemanal, semanasDelPeriodo } from '../lib/nominaHoja.js'
+import { fechasVacacionesEmpleado } from '../lib/nominaVacaciones.js'
 import { fetchConfigNomina, tenantGuard } from './nomina.shared.js'
 
-const CAMPOS_LINEA = 'id,empleado_id,salario_dia_usd_snap,dias_trabajados,dias_descanso,bono_semanal_usd,horas_extra,' +
+const CAMPOS_LINEA = 'id,empleado_id,salario_dia_usd_snap,dias_trabajados,dias_descanso,dias_vacaciones,bono_semanal_usd,horas_extra,' +
   'monto_normal_usd,monto_extra_usd,monto_sabado_usd,monto_feriado_usd,bonos_usd,comisiones_pos_usd,' +
   'deducciones_usd,total_bruto_usd,total_neto_usd,pagado,tasa_pago_usd_ves,total_pagado_bs,' +
   'empleado:clientes!empleado_id(id,nombre)'
@@ -38,21 +39,23 @@ export async function handleGetHojaSemanal(request, env) {
   if (!periodo) return jsonError('Período no encontrado', 404, request)
 
   const urlLineas = campos => `${env.SUPABASE_URL}/rest/v1/nomina_lineas?periodo_id=eq.${periodoId}${cuenta}&select=${campos}&limit=500`
-  const [primeraLectura, asistenciaResponse, horarios, config] = await Promise.all([
+  const [primeraLectura, asistenciaResponse, horarios, config, vacacionesResponse] = await Promise.all([
     fetch(urlLineas(CAMPOS_LINEA), { headers }),
     fetch(`${env.SUPABASE_URL}/rest/v1/registro_asistencia?fecha=gte.${periodo.desde}&fecha=lte.${periodo.hasta}${cuenta}&select=${CAMPOS_ASISTENCIA}&limit=5000`, { headers }),
     fetchDiasLaborablesPorEmpleado(env, headers, operador.cuenta_id, { fecha: periodo.hasta }),
     fetchConfigNomina(env, headers, operador.cuenta_id),
+    fetch(`${env.SUPABASE_URL}/rest/v1/nomina_vacaciones?anulada=eq.false&desde=lte.${periodo.hasta}&hasta=gte.${periodo.desde}${cuenta}&select=empleado_id,desde,hasta,anulada&limit=500`, { headers }),
   ])
   // Igual que el listado de recibos: si a la base le falta la migración 262
-  // (dias_descanso), se lee sin esa columna y la hoja sigue funcionando.
-  // Lo mismo con la 268 (bono guardado por recibo): sin ella se usa el bono vigente.
+  // (dias_descanso), 268 (bono guardado por recibo) o 271 (dias_vacaciones),
+  // se lee sin esa columna y la hoja sigue funcionando.
   let lineasResponse = primeraLectura
   if (lineasResponse.status === 400) {
     const detalle = await lineasResponse.text().catch(() => '')
     let campos = CAMPOS_LINEA
     if (detalle.includes('bono_semanal_usd')) campos = campos.replace(',bono_semanal_usd', '')
     if (detalle.includes('dias_descanso')) campos = campos.replace(',dias_descanso', '')
+    if (detalle.includes('dias_vacaciones')) campos = campos.replace(',dias_vacaciones', '')
     if (campos !== CAMPOS_LINEA) lineasResponse = await fetch(urlLineas(campos), { headers })
   }
   if (!lineasResponse.ok) return jsonError('No se pudieron leer los recibos del período', 500, request)
@@ -61,7 +64,15 @@ export async function handleGetHojaSemanal(request, env) {
   if (!horarios.ok) return jsonError('No se pudieron leer los días que trabaja cada persona', 500, request)
 
   const lineas = await lineasResponse.json() ?? []
-  const asistencias = await asistenciaResponse.json() ?? []
+  const asistenciasCrudas = await asistenciaResponse.json() ?? []
+  const vacaciones = vacacionesResponse.ok ? (await vacacionesResponse.json() ?? []) : []
+  const vacPorEmpleado = new Map()
+  const asistencias = asistenciasCrudas.filter(fila => {
+    if (!vacPorEmpleado.has(fila.empleado_id)) {
+      vacPorEmpleado.set(fila.empleado_id, fechasVacacionesEmpleado(vacaciones, fila.empleado_id, periodo.desde, periodo.hasta))
+    }
+    return !vacPorEmpleado.get(fila.empleado_id)?.has(String(fila.fecha || '').slice(0, 10))
+  })
   const reglas = reglasLeyDeConfig(config)
   const diasPorEmpleado = new Map(lineas.map(linea => {
     const resuelto = horarios.porEmpleado.get(linea.empleado_id) || diasLaborablesResueltos([], periodo.hasta, reglas.diasLaborablesDefault)

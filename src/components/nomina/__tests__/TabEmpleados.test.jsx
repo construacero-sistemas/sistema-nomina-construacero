@@ -34,6 +34,7 @@ vi.mock('../../../hooks/useNomina', () => ({
   usePosVendedores: () => ({ data: [] }),
   useAsistencia: () => ({ data: mockAsistencia }),
   useFeriados: () => ({ data: [] }),
+  useVacaciones: () => ({ data: [] }),
   useConfigNomina: () => ({ data: mockConfigNomina }),
   useCrearConfigEmpleado: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))

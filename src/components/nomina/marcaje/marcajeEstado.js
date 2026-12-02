@@ -20,12 +20,14 @@ export const PRIORIDAD_ESTADO = {
   'descanso-trabajado': 2,
   presente: 3,
   libre: 4,
+  vacaciones: 5,
 }
 
 export const ESTADOS_MARCAJE_REAL = ['entrada', 'completo', 'corregido']
 
 // `libre`: hoy no le toca trabajar (día libre según ficha o feriado no laborable).
-export function estadoDelRegistro(registro, libre = false) {
+export function estadoDelRegistro(registro, libre = false, deVacaciones = false) {
+  if (deVacaciones) return 'vacaciones'
   if (registro?.es_ausencia) return 'ausencia'
   if (libre) return registro ? 'descanso-trabajado' : 'libre'
   if (Number(registro?.horas_extra) > 0) return 'extra'
@@ -57,6 +59,7 @@ export function formatoHora(hora) {
 }
 
 export function claseEstado(estado) {
+  if (estado === 'vacaciones') return 'border-sky-200 bg-sky-50 text-sky-900'
   if (estado === 'presente') return 'border-emerald-200 bg-emerald-50/60 text-emerald-900'
   if (estado === 'extra') return 'border-amber-300 bg-amber-50/70 text-amber-950'
   if (estado === 'descanso-trabajado') return 'border-violet-200 bg-violet-50/70 text-violet-950'
@@ -66,6 +69,7 @@ export function claseEstado(estado) {
 }
 
 export function etiquetaEstado(estado) {
+  if (estado === 'vacaciones') return 'Vacaciones'
   if (estado === 'presente') return 'Presente'
   if (estado === 'extra') return 'Presente · con horas extras'
   if (estado === 'descanso-trabajado') return 'Descanso / feriado trabajado'

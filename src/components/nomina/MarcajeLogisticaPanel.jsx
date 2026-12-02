@@ -3,7 +3,7 @@
 // aparece Presente por defecto según su horario; solo se marcan horas extras,
 // ausencias o días de descanso/feriado trabajados.
 import { useMemo, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Lock, RefreshCw, Search, X } from 'lucide-react'
+import { CalendarDays, CalendarOff, ChevronLeft, ChevronRight, Clock3, Lock, RefreshCw, Search, X } from 'lucide-react'
 import useAuthStore from '../../../compat/store/useAuthStore.js'
 import { tieneCapacidad } from '../../config/accesoModulos.js'
 import {
@@ -17,6 +17,7 @@ import {
 } from './marcaje/marcajeEstado.js'
 import { trabajaEseDia } from '../../utils/diasLaborables.js'
 import { fechaOperativaHoy } from '../../utils/fechaOperativa.js'
+import { vacacionActiva } from '../../../server/lib/nominaVacaciones.js'
 
 const ES_NOVEDAD = new Set(['extra', 'ausencia', 'descanso-trabajado'])
 
@@ -29,6 +30,7 @@ function sumarDias(iso, delta) {
 export default function MarcajeLogisticaPanel({
   empleados = [],
   feriadosPorFecha = null,
+  vacaciones = [],
   empleadosCargando = false,
   empleadosError = false,
   empleadosActualizando = false,
@@ -36,6 +38,7 @@ export default function MarcajeLogisticaPanel({
   periodos = [],
   periodoParaCerrar = null,
   onCerrarPeriodo = null,
+  onAbrirVacaciones = null,
 }) {
   const perfil = useAuthStore(state => state.perfil)
   const puedeMarcar = tieneCapacidad(perfil, 'administrarNomina')
@@ -70,17 +73,18 @@ export default function MarcajeLogisticaPanel({
     const registro = registros.get(empleado.empleado_id) || null
     const libre = Boolean(fechaMarcaje) && !trabajaEseDia(empleado, fechaMarcaje)
     const feriadoNoLaborable = Boolean(feriadoDeHoy && feriadoDeHoy.laborable === false)
+    const vacacion = fechaMarcaje ? vacacionActiva(vacaciones, empleado.empleado_id, fechaMarcaje) : null
     return {
-      empleado, registro, libre, feriado: feriadoDeHoy,
-      estado: estadoDelRegistro(registro, libre || feriadoNoLaborable),
+      empleado, registro, libre, feriado: feriadoDeHoy, vacacion,
+      estado: estadoDelRegistro(registro, libre || feriadoNoLaborable, Boolean(vacacion)),
       nombre: nombreEmpleado(empleado),
     }
-  }), [empleados, registros, fechaMarcaje, feriadoDeHoy])
+  }), [empleados, registros, fechaMarcaje, feriadoDeHoy, vacaciones])
 
   const conteos = useMemo(() => filas.reduce((totales, fila) => {
-    totales[fila.estado] += 1
+    totales[fila.estado] = (totales[fila.estado] || 0) + 1
     return totales
-  }, { presente: 0, extra: 0, ausencia: 0, libre: 0, 'descanso-trabajado': 0 }), [filas])
+  }, { presente: 0, extra: 0, ausencia: 0, libre: 0, 'descanso-trabajado': 0, vacaciones: 0 }), [filas])
 
   const filtroActual = filtro ?? 'todos'
   const termino = normalizarBusqueda(busqueda)
@@ -141,7 +145,18 @@ export default function MarcajeLogisticaPanel({
             <h3 id="marcaje-real-title" className="text-base font-black text-slate-900">{esHoy ? 'Asistencia de hoy' : 'Asistencia del día'}</h3>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {onAbrirVacaciones && (
+            <button
+              type="button"
+              onClick={onAbrirVacaciones}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 text-xs font-bold text-sky-800 hover:bg-sky-100"
+              style={{ touchAction: 'manipulation' }}
+            >
+              <CalendarOff size={14} aria-hidden="true" />
+              <span>Vacaciones</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setSoloNovedades(valor => !valor)}

@@ -19,6 +19,7 @@ import {
   fetchConfigsConControl,
   zonaNomina,
 } from './nomina.shared.js'
+import { bloqueoPorVacaciones } from './nomina.vacaciones.js'
 
 // Los helpers de abajo se exportan para nomina.horarios.js (semana laboral por
 // empleado y ausencia con reversa), que los comparte con el marcaje real.
@@ -172,6 +173,8 @@ export async function handleMarcarEntrada(request, env) {
   if (!configEntrada) return jsonError('El empleado no tiene configuración activa de nómina', 400, request)
   const sinControlEntrada = sinControlDeAsistencia(configEntrada, request)
   if (sinControlEntrada) return sinControlEntrada
+  const vacError = await bloqueoPorVacaciones(env, headers, operador, empleadoId, mark.fecha, request)
+  if (vacError) return vacError
   const holiday = await fetchFeriadoDelDia(env, headers, operador, mark.fecha)
   if (holiday.error) return jsonError('No se pudo consultar el calendario laboral', 500, request)
   const existing = await fetchRegistroDelDia(env, headers, operador, empleadoId, mark.fecha)

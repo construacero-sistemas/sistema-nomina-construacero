@@ -8,6 +8,7 @@ import { empleadosLibresEseDia, fetchDiasLaborablesEmpleado, fetchDiasLaborables
 import { requireCapacidad } from '../lib/permissions.js'
 import { booleanNominaValido, construirPayloadAsistenciaManual, fechaNominaValida, horaNominaValida, svcHeaders, tenantGuard, textoNominaValido, fetchConfigNomina, fetchConfigsConControl } from './nomina.shared.js'
 import { fetchFeriadoDelDia, validarFeriadoSolicitado } from './nomina.asistencia.js'
+import { bloqueoPorVacaciones } from './nomina.vacaciones.js'
 
 async function periodForDate(env, headers, operador, fecha) {
   const response = await fetch(`${env.SUPABASE_URL}/rest/v1/nomina_periodos?desde=lte.${fecha}&hasta=gte.${fecha}&estado=neq.abierto${nominaTenantFilter(operador.cuenta_id)}&select=id,nombre,estado&limit=1`, { headers })
@@ -67,6 +68,8 @@ export async function handleRegistrarAsistencia(request, env) {
   const [config] = configRows
   if (!config) return jsonError('El empleado no tiene configuración de nómina', 400, request)
   if (config.controla_asistencia === false) return jsonError('Este perfil no tiene control de asistencia. Actívalo en su ficha de Empleados para registrar horas.', 400, request)
+  const vacError = await bloqueoPorVacaciones(env, headers, operador, empleadoId, fecha, request)
+  if (vacError) return vacError
   // F-10: una ausencia solo tiene sentido en un día que le toca trabajar, igual que
   // en el reloj real. Antes «Manual nómina» podía inventar faltas en un día libre o
   // en un feriado no laborable; el registro de HORAS sí sigue permitido en cualquier

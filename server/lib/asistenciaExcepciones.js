@@ -107,10 +107,10 @@ export function construirRegistroExcepcion({ fecha, horario, horasExtra = 0, esF
 
 /**
  * ¿Un día sin fila en `registro_asistencia` cuenta como Presente por defecto?
- * (Opción A: días hábiles del empleado desde `fecha_ingreso`, excluyendo feriados no laborables).
+ * (Opción A: días hábiles del empleado desde `fecha_ingreso`, excluyendo feriados no laborables y vacaciones).
  */
-export function esDiaPresentePresunto({ empleado, fecha, registro = null, feriado = null }) {
-  if (registro) return false
+export function esDiaPresentePresunto({ empleado, fecha, registro = null, feriado = null, deVacaciones = false }) {
+  if (registro || deVacaciones) return false
   if (!fecha || !/^\d{4}-\d{2}-\d{2}$/.test(String(fecha))) return false
   const ingreso = empleado?.fecha_ingreso ? String(empleado.fecha_ingreso).slice(0, 10) : null
   if (ingreso && fecha < ingreso) return false

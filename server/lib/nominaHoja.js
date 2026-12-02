@@ -115,6 +115,7 @@ export function armarHojaSemanal({ lineas = [], asistencias = [], diasPorEmplead
       totalExtras,
       diasDescansoTrabajados,
       valorDescansoTrabajado,
+      diasVacaciones: num(linea.dias_vacaciones),
       otrosPagos,
       totalACobrar,
       descuentos: r2(linea.deducciones_usd),
@@ -130,6 +131,7 @@ export function armarHojaSemanal({ lineas = [], asistencias = [], diasPorEmplead
     empleados: filas.length,
     horasExtra: sumar('horasExtra'),
     diasDescansoTrabajados: sumar('diasDescansoTrabajados'),
+    diasVacaciones: sumar('diasVacaciones'),
     ...Object.fromEntries(['valorDiasTrabajados', 'valorDescansoPagado', 'sueldoSemanal', 'bonoSemanal', 'totalExtras', 'valorDescansoTrabajado', 'otrosPagos', 'totalACobrar', 'descuentos', 'neto']
       .map(campo => [campo, sumar(campo)])),
   }

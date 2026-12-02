@@ -11,14 +11,15 @@ import HorizontalScroll from '../../../compat/components/ui/HorizontalScroll.jsx
 import Skeleton from '../../../compat/components/ui/Skeleton.jsx'
 import useHojaSemanal from '../../hooks/useHojaSemanal.js'
 import { capitalizarPalabras } from '../../utils/cuentasCustodiaUtils.js'
-import { GRUPOS_PANTALLA, columnasVisibles, usd } from './hojaSemanalCsv.js'
+import { GRUPOS_PANTALLA, cantidad, columnasVisibles, usd } from './hojaSemanalCsv.js'
 import { formatBs } from '../../hooks/useMonedaNomina.js'
 
 // Monto con su cantidad debajo (en gris), para no gastar una columna en cada una.
-function Celda({ monto, detalle, titulo, fuerte = false }) {
+function Celda({ monto, texto, detalle, titulo, fuerte = false }) {
+  const principal = texto !== undefined ? texto : usd(monto)
   return (
     <>
-      <span className={`block ${fuerte ? 'font-black text-slate-900' : ''}`}>{usd(monto)}</span>
+      <span className={`block ${fuerte ? 'font-black text-slate-900' : ''}`}>{principal}</span>
       {detalle && <span title={titulo} className="block whitespace-nowrap text-[10px] font-semibold text-slate-400">{detalle}</span>}
     </>
   )
@@ -43,7 +44,9 @@ function FichaPersona({ fila, columnas, detalleDe, tituloDe, bs, puedeDescontar,
         {columnas.map(c => (
           <div key={c.id} className="flex items-baseline justify-between gap-2">
             <dt title={tituloDe?.(c, fila)} className="min-w-0 text-slate-500">{c.titulo}{detalleDe(c, fila) && <span className="text-slate-400"> · {detalleDe(c, fila)}</span>}</dt>
-            <dd className={`shrink-0 tabular-nums ${c.fuerte ? 'font-black text-slate-900' : 'font-semibold text-slate-800'}`}>{usd(fila[c.id])}</dd>
+            <dd className={`shrink-0 tabular-nums ${c.fuerte ? 'font-black text-slate-900' : 'font-semibold text-slate-800'}`}>
+              {c.esCantidad ? cantidad(fila[c.id]) : usd(fila[c.id])}
+            </dd>
           </div>
         ))}
         <div className="flex items-baseline justify-between gap-2">
@@ -187,7 +190,7 @@ export default function HojaSemanal({ periodo, lineas = [], abierto, puedeGestio
                   </th>
                   {columnas.map(c => (
                     <td key={c.id} className={`whitespace-nowrap px-2 py-2 text-right ${c.fuerte ? '' : 'text-slate-700'}`}>
-                      <Celda monto={fila[c.id]} detalle={detalleDe(c, fila)} titulo={tituloDe(c, fila)} fuerte={c.fuerte} />
+                      <Celda monto={c.esCantidad ? undefined : fila[c.id]} texto={c.esCantidad ? cantidad(fila[c.id]) : undefined} detalle={detalleDe(c, fila)} titulo={tituloDe(c, fila)} fuerte={c.fuerte} />
                     </td>
                   ))}
                   <td className="px-2 py-2 text-right">
@@ -216,7 +219,7 @@ export default function HojaSemanal({ periodo, lineas = [], abierto, puedeGestio
               <th scope="row" className="px-3 py-2.5 text-left">Totales ({totales.empleados})</th>
               {columnas.map(c => (
                 <td key={c.id} className="whitespace-nowrap px-2 py-2.5 text-right">
-                  <Celda monto={totales[c.id]} detalle={detalleTotalDe(c)} />
+                  <Celda monto={c.esCantidad ? undefined : totales[c.id]} texto={c.esCantidad ? cantidad(totales[c.id]) : undefined} detalle={detalleTotalDe(c)} />
                 </td>
               ))}
               <td className="px-2 py-2.5 text-right text-red-600">{usd(totales.descuentos)}</td>

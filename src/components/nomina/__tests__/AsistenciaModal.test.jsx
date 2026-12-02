@@ -144,4 +144,11 @@ describe('AsistenciaModal (100% por excepción)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sí, restaurar' }))
     await waitFor(() => expect(mocks.eliminar).toHaveBeenCalledExactlyOnceWith('r1'))
   })
+
+  it('ofrece atajo para registrar vacaciones cuando recibe onAbrirVacaciones', () => {
+    const onAbrirVacaciones = vi.fn()
+    render(<AsistenciaModal {...baseProps} onAbrirVacaciones={onAbrirVacaciones} />)
+    fireEvent.click(screen.getByRole('button', { name: /¿Está de vacaciones\?/i }))
+    expect(onAbrirVacaciones).toHaveBeenCalledWith({ empleado, fecha: '2026-09-10' })
+  })
 })

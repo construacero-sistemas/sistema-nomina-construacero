@@ -7,6 +7,7 @@ import { formatRangoHoras12 } from '../../utils/timeUtils.js'
 import { trabajaEseDia } from '../../utils/diasLaborables.js'
 import { fechaOperativaHoy } from '../../utils/fechaOperativa.js'
 import { esDiaPresentePresunto, horarioEfectivoDelDia } from '../../../server/lib/asistenciaExcepciones.js'
+import { vacacionActiva } from '../../../server/lib/nominaVacaciones.js'
 
 const DIAS_CORTOS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 
@@ -26,6 +27,7 @@ export default function AsistenciaDiariaMovil({
   empleados = [],
   registrosPorEmpleado,
   feriadoDelDia,
+  vacaciones = [],
   fechaSeleccionada,
   onCambiarFecha,
   diasSemana = [],
@@ -47,14 +49,18 @@ export default function AsistenciaDiariaMovil({
 
   const filas = useMemo(() => empleados.map(empleado => {
     const registro = registrosPorEmpleado?.get(`${empleado.empleado_id}|${fechaSeleccionada}`) || null
-    const real = esMarcajeReal(registro)
-    const falta = Boolean(registro?.es_ausencia)
-    const libre = !registro && (feriadoNoLaborable || !trabajaEseDia(empleado, fechaSeleccionada))
-    const presunto = esDiaPresentePresunto({ empleado, fecha: fechaSeleccionada, registro, feriado: feriadoDelDia })
+    const vacacion = vacacionActiva(vacaciones, empleado.empleado_id, fechaSeleccionada)
+    const deVacaciones = Boolean(vacacion)
+    const real = !deVacaciones && esMarcajeReal(registro)
+    const falta = !deVacaciones && Boolean(registro?.es_ausencia)
+    const libre = !deVacaciones && !registro && (feriadoNoLaborable || !trabajaEseDia(empleado, fechaSeleccionada))
+    const presunto = esDiaPresentePresunto({ empleado, fecha: fechaSeleccionada, registro, feriado: feriadoDelDia, deVacaciones })
     const horario = horarioEfectivoDelDia(empleado, fechaSeleccionada)
     return {
       empleado,
       registro,
+      vacacion,
+      deVacaciones,
       real,
       falta,
       libre,
@@ -63,11 +69,12 @@ export default function AsistenciaDiariaMovil({
       feriado: feriadoNoLaborable,
       nombre: capitalizarPalabras(empleado.empleado?.nombre) || 'Sin nombre',
     }
-  }), [empleados, registrosPorEmpleado, fechaSeleccionada, feriadoNoLaborable, feriadoDelDia])
+  }), [empleados, registrosPorEmpleado, vacaciones, fechaSeleccionada, feriadoNoLaborable, feriadoDelDia])
 
   const conteos = useMemo(() => filas.reduce((totales, fila) => {
     if (fila.real) totales.reales += 1
-    if (fila.libre) totales.libres += 1
+    if (fila.deVacaciones) totales.vacaciones += 1
+    else if (fila.libre) totales.libres += 1
     else if (fila.falta) totales.faltas += 1
     else if (fila.registro) {
       totales.registrados += 1
@@ -76,15 +83,16 @@ export default function AsistenciaDiariaMovil({
       totales.presentes += 1
     }
     return totales
-  }, { presentes: 0, registrados: 0, faltas: 0, reales: 0, libres: 0 }), [filas])
+  }, { presentes: 0, registrados: 0, faltas: 0, reales: 0, libres: 0, vacaciones: 0 }), [filas])
 
   const visibles = useMemo(() => {
     const termino = normalizar(busqueda)
     return filas.filter(fila => {
-      if (filtro === 'presentes' && (fila.libre || fila.falta || (!fila.presunto && !fila.registro))) return false
-      if (filtro === 'registrados' && !fila.registro) return false
+      if (filtro === 'presentes' && (fila.deVacaciones || fila.libre || fila.falta || (!fila.presunto && !fila.registro))) return false
+      if (filtro === 'registrados' && (fila.deVacaciones || !fila.registro)) return false
       if (filtro === 'faltas' && !fila.falta) return false
       if (filtro === 'libres' && !fila.libre) return false
+      if (filtro === 'vacaciones' && !fila.deVacaciones) return false
       return !termino || normalizar(`${fila.nombre} ${fila.empleado.cargo || ''}`).includes(termino)
     })
   }, [filas, filtro, busqueda])
@@ -143,7 +151,7 @@ export default function AsistenciaDiariaMovil({
         {puedeGestionarNomina && !esDomingo && empleados.length > 0 && (
           <div className="mt-2 border-t border-sky-200 pt-2">
             <p className="text-[11px] font-semibold text-sky-950">
-              {conteos.presentes} presentes · {conteos.registrados} con excepción · {conteos.faltas} faltas{conteos.reales ? ` · ${conteos.reales} marcajes reloj` : ''}{conteos.libres ? ` · ${conteos.libres} en día libre` : ''}
+              {conteos.presentes} presentes · {conteos.registrados} con excepción · {conteos.faltas} faltas{conteos.reales ? ` · ${conteos.reales} marcajes reloj` : ''}{conteos.libres ? ` · ${conteos.libres} en día libre` : ''}{conteos.vacaciones ? ` · ${conteos.vacaciones} de vacaciones` : ''}
             </p>
           </div>
         )}
@@ -155,6 +163,7 @@ export default function AsistenciaDiariaMovil({
           { id: 'registrados', label: 'Excepciones', count: conteos.registrados + conteos.reales },
           { id: 'faltas', label: 'Faltas', count: conteos.faltas },
           { id: 'libres', label: 'Día libre', count: conteos.libres },
+          ...(conteos.vacaciones > 0 ? [{ id: 'vacaciones', label: 'Vacaciones', count: conteos.vacaciones }] : []),
         ].map(item => {
           const seleccionado = filtro === item.id
           return (
@@ -188,26 +197,28 @@ export default function AsistenciaDiariaMovil({
         </p>
       ) : (
         <div className="space-y-2" role="list" aria-label="Personal y asistencia del día">
-          {visibles.map(({ empleado, registro, real, falta, libre, presunto, horario, feriado, nombre }) => {
-            const estadoTexto = real
-              ? 'Marcaje real del reloj'
-              : falta ? (registro?.ausencia_justificada ? 'Falta con justificativo (se paga)' : 'Falta sin justificativo')
-                : libre ? (feriado ? 'Feriado no laborable' : 'Día libre')
-                  : registro ? 'Excepción / ajuste registrado' : 'Presente por defecto'
+          {visibles.map(({ empleado, registro, vacacion, deVacaciones, real, falta, libre, presunto, horario, feriado, nombre }) => {
+            const estadoTexto = deVacaciones
+              ? 'Vacaciones'
+              : real
+                ? 'Marcaje real del reloj'
+                : falta ? (registro?.ausencia_justificada ? 'Falta con justificativo (se paga)' : 'Falta sin justificativo')
+                  : libre ? (feriado ? 'Feriado no laborable' : 'Día libre')
+                    : registro ? 'Excepción / ajuste registrado' : 'Presente por defecto'
             return (
               <article key={empleado.empleado_id} role="listitem"
-                className={`rounded-2xl border bg-white p-3 shadow-xs ${falta ? 'border-rose-200' : real ? 'border-violet-200' : libre ? 'border-slate-200' : 'border-emerald-200'}`}>
+                className={`rounded-2xl border bg-white p-3 shadow-xs ${deVacaciones ? 'border-sky-200' : falta ? 'border-rose-200' : real ? 'border-violet-200' : libre ? 'border-slate-200' : 'border-emerald-200'}`}>
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <h4 className="truncate text-sm font-black text-slate-900">{nombre}</h4>
                     <p className="truncate text-xs text-slate-500">{empleado.cargo || 'Personal'}</p>
                   </div>
-                  <span className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2 text-[10px] font-bold ${real ? 'bg-violet-50 text-violet-800' : falta ? 'bg-rose-50 text-rose-800' : libre ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-800'}`}>
-                    {real ? <Clock3 size={12} aria-hidden="true" /> : falta ? <UserX size={12} aria-hidden="true" /> : !libre ? <Check size={12} aria-hidden="true" /> : null}
+                  <span className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2 text-[10px] font-bold ${deVacaciones ? 'bg-sky-50 text-sky-800' : real ? 'bg-violet-50 text-violet-800' : falta ? 'bg-rose-50 text-rose-800' : libre ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-800'}`}>
+                    {real ? <Clock3 size={12} aria-hidden="true" /> : falta ? <UserX size={12} aria-hidden="true" /> : !libre && !deVacaciones ? <Check size={12} aria-hidden="true" /> : null}
                     {estadoTexto}
                   </span>
                 </div>
-                {!falta && !libre && (
+                {!falta && !libre && !deVacaciones && (
                   <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-600">
                     {registro?.hora_entrada ? (
                       <>
@@ -220,7 +231,20 @@ export default function AsistenciaDiariaMovil({
                     )}
                   </div>
                 )}
-                {real ? (
+                {deVacaciones ? (
+                  <div className="mt-2 space-y-1.5">
+                    {vacacion && (
+                      <p className="text-xs font-medium text-sky-800">
+                        Del {String(vacacion.desde).slice(8, 10)}/{String(vacacion.desde).slice(5, 7)} al {String(vacacion.hasta).slice(8, 10)}/{String(vacacion.hasta).slice(5, 7)} (en $0)
+                      </p>
+                    )}
+                    {esAdmin && (
+                      <button type="button" disabled className="min-h-11 w-full cursor-not-allowed rounded-xl border border-sky-200 bg-sky-50 px-3 text-sm font-bold text-sky-800 opacity-70">
+                        De vacaciones ($0)
+                      </button>
+                    )}
+                  </div>
+                ) : real ? (
                   <p className="mt-2 text-xs text-violet-800">Este registro histórico se consulta en el detalle.</p>
                 ) : esAdmin && (
                   <button type="button" onClick={() => onAbrirDetalle({ empleado, fecha: fechaSeleccionada, registro, feriado: feriadoDelDia })}

@@ -18,6 +18,7 @@ export const COLUMNAS = [
   { id: 'totalExtras', titulo: 'Total extras $', formato: usd, total: true },
   { id: 'diasDescansoTrabajados', titulo: 'Desc. o feriado trab.', formato: cantidad, total: true },
   { id: 'valorDescansoTrabajado', titulo: 'Valor $', formato: usd, total: true },
+  { id: 'diasVacaciones', titulo: 'Vacaciones (días)', formato: cantidad, total: true },
   { id: 'otrosPagos', titulo: 'Otros pagos', formato: usd, total: true },
   { id: 'totalACobrar', titulo: 'Total a cobrar', formato: usd, total: true, fuerte: true },
 ]
@@ -41,13 +42,14 @@ export const COLUMNAS_PANTALLA = [
   { id: 'bonoSemanal', grupo: 'pago', titulo: 'Bono semanal' },
   { id: 'totalExtras', grupo: 'adicionales', titulo: 'Horas extra', detalle: f => horas(f.horasExtra), detalleTotal: t => horas(t.horasExtra) },
   { id: 'valorDescansoTrabajado', grupo: 'adicionales', titulo: 'Desc. o feriado trab.', detalle: f => dias(f.diasDescansoTrabajados), detalleTotal: t => dias(t.diasDescansoTrabajados) },
+  { id: 'diasVacaciones', grupo: 'adicionales', titulo: 'Vacaciones (días)', opcional: true, esCantidad: true },
   { id: 'otrosPagos', grupo: 'adicionales', titulo: 'Otros pagos', opcional: true },
   { id: 'totalACobrar', titulo: 'Total a cobrar', fuerte: true },
 ]
 
 /** Columnas de pantalla visibles: las opcionales solo si alguna fila tiene monto. */
 export function columnasVisibles(filas) {
-  return COLUMNAS_PANTALLA.filter(c => !c.opcional || filas.some(f => Number(f[c.id]) !== 0))
+  return COLUMNAS_PANTALLA.filter(c => !c.opcional || filas.some(f => Number(f[c.id] || 0) !== 0))
 }
 
 function csvNumero(n) {

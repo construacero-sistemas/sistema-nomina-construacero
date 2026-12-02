@@ -9,6 +9,7 @@ import { esDescansoSinTrabajo, esFaltaJustificada } from '../../server/lib/nomin
 import { BONO_SEMANAL_USD } from '../../server/lib/nominaHoja.js'
 import { trabajaEnFecha } from '../../server/lib/nominaHorarios.js'
 import { esDiaPresentePresunto } from '../../server/lib/asistenciaExcepciones.js'
+import { estaDeVacaciones } from '../../server/lib/nominaVacaciones.js'
 
 const r2 = n => Math.round(Number(n || 0) * 100) / 100
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -75,7 +76,7 @@ export function avanceSemanaPorEmpleado(registros = [], diasOOpciones = new Map(
     return porEmpleado
   }
 
-  const { empleados = [], desde, hasta, feriados = [] } = diasOOpciones || {}
+  const { empleados = [], desde, hasta, feriados = [], vacaciones = [] } = diasOOpciones || {}
   const fechas = rangoFechasHasta(desde, hasta)
   const feriadosPorFecha = new Map((feriados || []).map(f => [String(f.fecha).slice(0, 10), f]))
   const registrosPorClave = new Map()
@@ -87,8 +88,12 @@ export function avanceSemanaPorEmpleado(registros = [], diasOOpciones = new Map(
 
   for (const emp of empleados) {
     if (!emp?.empleado_id) continue
-    const actual = { trabajados: 0, descansoTrabajados: 0, faltas: 0 }
+    const actual = { trabajados: 0, descansoTrabajados: 0, faltas: 0, vacaciones: 0 }
     for (const fecha of fechas) {
+      if (estaDeVacaciones(vacaciones, emp.empleado_id, fecha)) {
+        actual.vacaciones += 1
+        continue
+      }
       const reg = registrosPorClave.get(`${emp.empleado_id}|${fecha}`) || null
       const feriado = feriadosPorFecha.get(fecha) || null
       if (reg) {

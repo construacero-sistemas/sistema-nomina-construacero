@@ -208,4 +208,12 @@ describe('bono semanal guardado y por semana', () => {
     expect(fila.bonoSemanal).toBe(80)
     expect(fila.sueldoSemanal).toBeCloseTo(60, 2)
   })
+
+  it('repartoSemana con vacaciones: semana parcial baja el bono al tope disponible y semana en $0 da bono 0 y sueldo 0', () => {
+    const parcial = { salario_dia_usd_snap: 8, dias_trabajados: 2, dias_descanso: 0 }
+    expect(repartoSemana({ linea: parcial, bonoSemanal: 35 })).toMatchObject({ semana: 16, bono: 16, sueldo: 0 })
+
+    const completaVac = { salario_dia_usd_snap: 8, dias_trabajados: 0, dias_descanso: 0, dias_vacaciones: 7 }
+    expect(repartoSemana({ linea: completaVac, bonoSemanal: 35 })).toMatchObject({ semana: 0, bono: 0, sueldo: 0 })
+  })
 })

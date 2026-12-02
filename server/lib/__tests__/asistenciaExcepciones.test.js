@@ -85,5 +85,6 @@ describe('asistenciaExcepciones', () => {
     expect(esDiaPresentePresunto({ empleado: emp, fecha: '2026-11-19', feriado: { laborable: false } })).toBe(false)
     expect(esDiaPresentePresunto({ empleado: emp, fecha: '2026-11-19', feriado: { laborable: true } })).toBe(true)
     expect(esDiaPresentePresunto({ empleado: emp, fecha: '2026-11-19', registro: { id: '1' } })).toBe(false)
+    expect(esDiaPresentePresunto({ empleado: emp, fecha: '2026-11-19', deVacaciones: true })).toBe(false)
   })
 })

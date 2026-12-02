@@ -21,6 +21,9 @@
 //     justificada (`ausencia_justificada`) se paga y nunca cuenta como falta. Los días antes del ingreso o
 //     posteriores a hoy no cuentan como falta ni como descanso pagado… salvo los
 //     descansos futuros del período, que se pagan: el período se liquida completo.
+//   - Los días de vacaciones (`fechasVacaciones`) se omiten antes de evaluar
+//     descanso o faltas: todo día en el rango (hábil, sábado, domingo o feriado)
+//     sale en $0 y nunca cuenta como falta ni hace perder descansos.
 // Pagar el TRABAJO hecho en un día de descanso o feriado (art. 120) lo sigue
 // haciendo el motor con su recargo o monto fijo; esto es solo el descanso.
 
@@ -28,6 +31,17 @@ import { diaSemanaDeFecha, trabajaEnFecha } from './nominaHorarios.js'
 
 const MS_DIA = 24 * 60 * 60 * 1000
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/
+
+export function normalizarFechasVacaciones(fechasVacaciones) {
+  if (!fechasVacaciones) return new Set()
+  if (fechasVacaciones instanceof Set) return fechasVacaciones
+  const set = new Set()
+  for (const f of fechasVacaciones) {
+    const iso = String(f || '').slice(0, 10)
+    if (FECHA_RE.test(iso)) set.add(iso)
+  }
+  return set
+}
 
 function fechasDelRango(desde, hasta) {
   if (!FECHA_RE.test(String(desde)) || !FECHA_RE.test(String(hasta))) return []
@@ -60,7 +74,7 @@ function asistenciaPagada(fila) {
  * Devuelve `{ fecha, esSabado, esFeriadoLaborable }` para sumar días, horas y recargos.
  */
 export function diasHabilesPresuntos({
-  desde, hasta, diasLaborables, feriados = [], asistencias = [], fechaIngreso = null,
+  desde, hasta, diasLaborables, feriados = [], asistencias = [], fechaIngreso = null, fechasVacaciones = null,
 }) {
   const feriadosNoLaborables = new Set((feriados || [])
     .filter(f => f && f.laborable !== true && FECHA_RE.test(String(f.fecha).slice(0, 10)))
@@ -71,11 +85,13 @@ export function diasHabilesPresuntos({
   const registrados = new Set((asistencias || [])
     .filter(f => f?.fecha)
     .map(f => String(f.fecha).slice(0, 10)))
+  const vacaciones = normalizarFechasVacaciones(fechasVacaciones)
   const ingreso = fechaIngreso && FECHA_RE.test(String(fechaIngreso).slice(0, 10)) ? String(fechaIngreso).slice(0, 10) : null
 
   const presuntos = []
   for (const fecha of fechasDelRango(desde, hasta)) {
     if (ingreso && fecha < ingreso) continue
+    if (vacaciones.has(fecha)) continue
     const dow = diaSemanaDeFecha(fecha)
     if (dow === 0 || !trabajaEnFecha(diasLaborables, fecha) || feriadosNoLaborables.has(fecha)) continue
     if (registrados.has(fecha)) continue
@@ -98,17 +114,19 @@ export function diasHabilesPresuntos({
  * @param {string|null} [p.hoy]         fecha operativa; los días hábiles futuros no son falta
  * @param {string|null} [p.fechaIngreso]
  * @param {number} [p.faltasPierde]    faltas en la semana desde las que se descuenta un descanso por falta (0 = nunca)
+ * @param {Set<string>|string[]|null} [p.fechasVacaciones]  fechas en vacaciones (no suman descanso ni faltas)
  * @returns {{ diasDescanso:number, diasDescansoPerdidos:number, semanasConPerdida:number, fechasDescanso:string[], diasSinRegistro:number }}
  *   `diasSinRegistro`: días hábiles ya pasados, desde el ingreso, sin ninguna fila de asistencia
  *   (regla del usuario, 19/11/2026: cuentan como falta sin justificativo en el recibo).
  */
 export function calcularDescansoRemunerado({
-  desde, hasta, diasLaborables, feriados = [], asistencias = [], hoy = null, fechaIngreso = null, faltasPierde = 0,
+  desde, hasta, diasLaborables, feriados = [], asistencias = [], hoy = null, fechaIngreso = null, faltasPierde = 0, fechasVacaciones = null,
 }) {
   const umbral = Number.isInteger(Number(faltasPierde)) && Number(faltasPierde) >= 0 ? Number(faltasPierde) : 0
   const feriadosNoLaborables = new Set((feriados || [])
     .filter(f => f && f.laborable !== true && FECHA_RE.test(String(f.fecha).slice(0, 10)))
     .map(f => String(f.fecha).slice(0, 10)))
+  const vacaciones = normalizarFechasVacaciones(fechasVacaciones)
   const porFecha = new Map()
   for (const fila of asistencias || []) {
     if (fila?.fecha) porFecha.set(String(fila.fecha).slice(0, 10), fila)
@@ -120,6 +138,7 @@ export function calcularDescansoRemunerado({
   const fechas = fechasDelRango(desde, hasta)
   fechas.forEach((fecha, i) => {
     if (ingreso && fecha < ingreso) return
+    if (vacaciones.has(fecha)) return
     const indice = Math.floor(i / 7)
     if (!semanas.has(indice)) semanas.set(indice, { descansos: [], faltas: 0 })
     const semana = semanas.get(indice)

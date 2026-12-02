@@ -28,7 +28,7 @@ export default function TarjetaMarcaje({
   onDiaTrabajado,
   onAusencia,
 }) {
-  const { empleado, registro, estado, feriado, nombre } = fila
+  const { empleado, registro, estado, feriado, vacacion, nombre } = fila
   const [editandoExtras, setEditandoExtras] = useState(false)
   const [eligiendoFalta, setEligiendoFalta] = useState(false)
 
@@ -78,7 +78,7 @@ export default function TarjetaMarcaje({
           )}
         </p>
 
-        {estado !== 'ausencia' && estado !== 'libre' && (
+        {estado !== 'ausencia' && estado !== 'libre' && estado !== 'vacaciones' && (
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600 tabular-nums">
             <span>
               Horario <strong>{formatoHora(horario.horaInicio)} – {formatoHora(horario.horaFin)}</strong> ({horario.horasJornada}h)
@@ -91,6 +91,24 @@ export default function TarjetaMarcaje({
           </div>
         )}
       </div>
+
+      {/* Vacaciones → sin acciones de asistencia */}
+      {estado === 'vacaciones' && (
+        <div className="flex w-full flex-col gap-1">
+          {vacacion && (
+            <p className="text-[11px] font-semibold text-sky-800">
+              Del {String(vacacion.desde).slice(8, 10)}/{String(vacacion.desde).slice(5, 7)} al {String(vacacion.hasta).slice(8, 10)}/{String(vacacion.hasta).slice(5, 7)} ($0)
+            </p>
+          )}
+          <button
+            type="button"
+            disabled
+            className="inline-flex min-h-11 w-full cursor-not-allowed items-center justify-center rounded-xl border border-sky-200 bg-white px-3 text-xs font-bold text-sky-800 opacity-70"
+          >
+            Vacaciones
+          </button>
+        </div>
+      )}
 
       {/* Acciones contextuales en día laborable */}
       {(estado === 'presente' || estado === 'extra') && (

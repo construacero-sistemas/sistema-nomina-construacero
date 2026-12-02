@@ -71,8 +71,21 @@ describe('avanceSemanaPorEmpleado', () => {
       feriados: [{ fecha: '2026-11-19', laborable: false }],
     })
     // e1: jue 19 (feriado no lab.), vie 20 (falta), sáb 21 libre, dom 22 trabajado (descanso), lun 23..mié 25 presentes = 3 trab, 1 desc, 1 falta
-    expect(mapa.get('e1')).toEqual({ trabajados: 3, descansoTrabajados: 1, faltas: 1 })
+    expect(mapa.get('e1')).toEqual({ trabajados: 3, descansoTrabajados: 1, faltas: 1, vacaciones: 0 })
     // e2: ingresó lun 23 -> cuenta lun 23, mar 24 y mié 25 como presentes
-    expect(mapa.get('e2')).toEqual({ trabajados: 3, descansoTrabajados: 0, faltas: 0 })
+    expect(mapa.get('e2')).toEqual({ trabajados: 3, descansoTrabajados: 0, faltas: 0, vacaciones: 0 })
+  })
+
+  it('los días de vacaciones no cuentan como trabajados ni como faltas y suman el contador vacaciones', () => {
+    const empleados = [
+      { empleado_id: 'e1', dias_laborables: [1, 2, 3, 4, 5] },
+    ]
+    const mapa = avanceSemanaPorEmpleado([], {
+      empleados,
+      desde: '2026-11-19',
+      hasta: '2026-11-25',
+      vacaciones: [{ id: 'v1', empleado_id: 'e1', desde: '2026-11-21', hasta: '2026-11-25', anulada: false }],
+    })
+    expect(mapa.get('e1')).toEqual({ trabajados: 2, descansoTrabajados: 0, faltas: 0, vacaciones: 5 })
   })
 })

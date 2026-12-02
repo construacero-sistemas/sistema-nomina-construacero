@@ -1,8 +1,8 @@
 // src/components/nomina/TabAsistencia.jsx
 // Grilla semanal de asistencia por excepción, separada del panel diario de hoy.
 import { useState, useMemo } from 'react'
-import { ChevronLeft, ChevronRight, CalendarClock, Users, Clock, LogIn, AlertTriangle } from 'lucide-react'
-import { useConfigEmpleados, useAsistencia, useFeriados, useConfigNomina, useNominaPeriodos } from '../../hooks/useNomina'
+import { ChevronLeft, ChevronRight, CalendarClock, CalendarOff, Users, Clock, LogIn, AlertTriangle } from 'lucide-react'
+import { useConfigEmpleados, useAsistencia, useFeriados, useConfigNomina, useNominaPeriodos, useVacaciones } from '../../hooks/useNomina'
 import Skeleton from '../../../compat/components/ui/Skeleton.jsx'
 import EmptyState from '../../../compat/components/ui/EmptyState.jsx'
 import KpiCard from '../../../compat/components/ui/KpiCard.jsx'
@@ -12,10 +12,12 @@ import MarcajeLogisticaPanel from './MarcajeLogisticaPanel'
 import AsistenciaDiariaMovil from './AsistenciaDiariaMovil'
 import CerrarPeriodoModal from './CerrarPeriodoModal.jsx'
 import PeriodoDetalleModal from './PeriodoDetalleModal.jsx'
+import VacacionesModal from './VacacionesModal.jsx'
 import { trabajaEseDia } from '../../utils/diasLaborables.js'
 import { fechaOperativaHoy } from '../../utils/fechaOperativa.js'
 import { esDiaPresentePresunto, horarioEfectivoDelDia } from '../../../server/lib/asistenciaExcepciones.js'
 import { numeroSemanaIso } from '../../../server/lib/nominaSemana.js'
+import { estaDeVacaciones, vacacionActiva } from '../../../server/lib/nominaVacaciones.js'
 
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 
@@ -55,6 +57,7 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
   const [diaAncla, setDiaAncla]       = useState(() => new Date(`${fechaOperativaHoy()}T12:00:00`))
   const inicioSemana = useMemo(() => inicioSemanaDe(diaAncla, diaInicio), [diaAncla, diaInicio])
   const [modal, setModal]             = useState(null) // { empleado, fecha, registro }
+  const [modalVacaciones, setModalVacaciones] = useState(null) // { empleado, fecha }
   const [cerrandoPeriodo, setCerrandoPeriodo] = useState(null)
   const [detallePeriodo, setDetallePeriodo] = useState(null)
   const [modoVistaMovil, setModoVistaMovil] = useState(esAdmin ? 'hoy' : 'semana') // 'hoy' | 'semana'
@@ -99,6 +102,7 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
   const feriadosDesde = desde < hoyIso ? desde : hoyIso
   const feriadosHasta = hasta > hoyIso ? hasta : hoyIso
   const { data: feriados = [], isLoading: feriadosCargando, isError: feriadosError, refetch: retryFeriados } = useFeriados(feriadosDesde, feriadosHasta)
+  const { data: vacaciones = [] } = useVacaciones({ desde: feriadosDesde, hasta: feriadosHasta })
   const feriadosPorFecha = useMemo(
     () => new Map(feriados.map(f => [f.fecha, f])),
     [feriados],
@@ -116,18 +120,20 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
     for (const emp of empleados) {
       for (const d of dias) {
         const f = iso(d)
+        const deVacaciones = estaDeVacaciones(vacaciones, emp.empleado_id, f)
+        if (deVacaciones) continue
         const r = indice.get(`${emp.empleado_id}|${f}`)
         if (r) {
           horas += Number(r.horas_normales || 0)
           extras += Number(r.horas_extra || 0)
           if (r.es_ausencia) ausencias += 1
-        } else if (esDiaPresentePresunto({ empleado: emp, fecha: f, registro: null, feriado: feriadosPorFecha.get(f) })) {
+        } else if (esDiaPresentePresunto({ empleado: emp, fecha: f, registro: null, feriado: feriadosPorFecha.get(f), deVacaciones })) {
           horas += horarioEfectivoDelDia(emp, f).horasJornada
         }
       }
     }
     return { horas, extras, ausencias }
-  }, [empleados, dias, indice, feriadosPorFecha])
+  }, [empleados, dias, indice, feriadosPorFecha, vacaciones])
 
   const cargando = empCargando || asisCargando || feriadosCargando
 
@@ -156,6 +162,7 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
     <MarcajeLogisticaPanel
       empleados={empleados}
       feriadosPorFecha={feriadosPorFecha}
+      vacaciones={vacaciones}
       empleadosCargando={empCargando}
       empleadosActualizando={empActualizando}
       empleadosError={empError}
@@ -163,6 +170,7 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
       periodos={periodos}
       periodoParaCerrar={periodoParaCerrar}
       onCerrarPeriodo={setCerrandoPeriodo}
+      onAbrirVacaciones={puedeGestionarNomina ? () => setModalVacaciones({ empleado: null, fecha: hoyIso }) : null}
     />
   ) : null
 
@@ -246,13 +254,26 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
           </button>
         </div>
 
-        {!esSemanaActual && (
-          <button onClick={() => { setDiaAncla(hoy); setFechaSeleccionada(hoyIso) }}
-            className="min-h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
-            style={{ touchAction: 'manipulation' }}>
-            Volver a hoy
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {!esSemanaActual && (
+            <button onClick={() => { setDiaAncla(hoy); setFechaSeleccionada(hoyIso) }}
+              className="min-h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
+              style={{ touchAction: 'manipulation' }}>
+              Volver a hoy
+            </button>
+          )}
+          {puedeGestionarNomina && (
+            <button
+              type="button"
+              onClick={() => setModalVacaciones({ empleado: null, fecha: fechaSeleccionada })}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 text-xs font-bold text-sky-800 shadow-xs transition-colors hover:bg-sky-100"
+              style={{ touchAction: 'manipulation' }}
+            >
+              <CalendarOff size={15} aria-hidden="true" />
+              Vacaciones
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Vista semanal/diaria se oculta en móvil cuando está seleccionado Hoy. */}
@@ -276,6 +297,7 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
               empleados={empleados}
               registrosPorEmpleado={indice}
               feriadoDelDia={feriadosPorFecha.get(fechaSeleccionada)}
+              vacaciones={vacaciones}
               fechaSeleccionada={fechaSeleccionada}
               onCambiarFecha={setFechaSeleccionada}
               diasSemana={dias}
@@ -314,9 +336,11 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
                 {empleados.map(emp => {
                   const totalHoras = dias.reduce((s, d) => {
                     const f = iso(d)
+                    const deVacaciones = estaDeVacaciones(vacaciones, emp.empleado_id, f)
+                    if (deVacaciones) return s
                     const r = indice.get(`${emp.empleado_id}|${f}`)
                     if (r) return s + Number(r.horas_trabajadas || 0)
-                    return esDiaPresentePresunto({ empleado: emp, fecha: f, registro: null, feriado: feriadosPorFecha.get(f) })
+                    return esDiaPresentePresunto({ empleado: emp, fecha: f, registro: null, feriado: feriadosPorFecha.get(f), deVacaciones })
                       ? s + horarioEfectivoDelDia(emp, f).horasJornada
                       : s
                   }, 0)
@@ -331,6 +355,7 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
                       {dias.map(d => {
                         const fecha = iso(d)
                         const reg = indice.get(`${emp.empleado_id}|${fecha}`)
+                        const vac = vacacionActiva(vacaciones, emp.empleado_id, fecha)
                         const esHoy = fecha === hoyIso
                         return (
                           <td key={fecha} className={`px-1 py-1.5 text-center ${esHoy ? 'bg-primary/[0.02]' : ''}`}>
@@ -338,6 +363,7 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
                               empleado={emp}
                               fecha={fecha}
                               registro={reg}
+                              vacacion={vac}
                               feriado={feriadosPorFecha.get(fecha)}
                               esFinde={(d.getDay() === 0 || d.getDay() === 6) && !trabajaEseDia(emp, fecha)}
                               esSabado={d.getDay() === 6}
@@ -385,6 +411,9 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
         <span className="flex items-center gap-1.5 font-medium">
           <span className="w-3.5 h-3.5 rounded-lg bg-slate-100 border border-slate-300 text-slate-500 text-[9px] font-bold px-1 py-0.5" /> Libre (descanso)
         </span>
+        <span className="flex items-center gap-1.5 font-medium">
+          <span className="w-3.5 h-3.5 rounded-lg bg-sky-100 border border-sky-300" /> Vacaciones ($0)
+        </span>
         <span className="text-slate-400 ml-auto italic">Toca cualquier día para registrar horas extras, ausencias o descanso trabajado.</span>
       </div>
 
@@ -398,7 +427,20 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
           feriado={modal.feriado}
           esAdmin={esAdmin}
           puedeGestionarNomina={puedeGestionarNomina}
+          onAbrirVacaciones={puedeGestionarNomina ? ({ empleado, fecha }) => {
+            setModal(null)
+            setModalVacaciones({ empleado, fecha })
+          } : null}
           onClose={() => setModal(null)}
+        />
+      )}
+
+      {modalVacaciones && (
+        <VacacionesModal
+          empleadoInicial={modalVacaciones.empleado}
+          empleados={configsEmpleados}
+          fechaInicial={modalVacaciones.fecha}
+          onClose={() => setModalVacaciones(null)}
         />
       )}
 
@@ -420,7 +462,21 @@ export default function TabAsistencia({ esAdmin, puedeGestionarNomina = false })
   )
 }
 
-function CeldaAsistencia({ empleado, fecha, registro, feriado, esFinde = false, esSabado = false, libre = false, onClick, isMobile = false }) {
+function CeldaAsistencia({ empleado, fecha, registro, vacacion = null, feriado, esFinde = false, esSabado = false, libre = false, onClick, isMobile = false }) {
+  if (vacacion) {
+    return (
+      <button
+        type="button"
+        disabled
+        aria-label={`Vacaciones del ${vacacion.desde} al ${vacacion.hasta}`}
+        title={`De vacaciones del ${String(vacacion.desde).slice(8, 10)}/${String(vacacion.desde).slice(5, 7)} al ${String(vacacion.hasta).slice(8, 10)}/${String(vacacion.hasta).slice(5, 7)} (en $0)`}
+        className={`w-full ${isMobile ? 'h-11 py-1' : 'py-1.5'} px-1 rounded-xl border border-sky-200 bg-sky-50 text-sky-800 text-[10px] font-bold cursor-not-allowed`}
+      >
+        {isMobile ? 'Vac.' : 'Vacaciones'}
+      </button>
+    )
+  }
+
   if (!registro) {
     if (libre || esFinde) {
       return (
