@@ -51,6 +51,16 @@ function tasaDelRecibo(linea, tasa, tasaOrigen) {
   return null
 }
 
+function subtituloPeriodo(periodo) {
+  const nombre = String(periodo?.nombre || '').trim()
+  const tieneFechas = Boolean(periodo?.desde || periodo?.hasta)
+  const rango = tieneFechas ? `${fmtFechaVE(periodo.desde)} — ${fmtFechaVE(periodo.hasta)}` : ''
+  const yaIncluyeRango = /\([^)]*[–—-][^)]*\)/.test(nombre) || /\b\d{1,2}\s*[–—]\s*\d{1,2}\b/.test(nombre)
+  if (nombre && yaIncluyeRango) return nombre
+  if (nombre && rango) return `${nombre} · ${rango}`
+  return nombre || rango || 'Período'
+}
+
 // Dibuja un recibo completo en la página actual del documento (una página por recibo).
 function dibujarRecibo(doc, { periodo = {}, linea = {}, config = {}, tasa = null, tasaOrigen = 'activa', logoData = null }) {
   const tasaBs = tasaDelRecibo(linea, tasa, tasaOrigen)
@@ -62,7 +72,7 @@ function dibujarRecibo(doc, { periodo = {}, linea = {}, config = {}, tasa = null
     logoData,
     config,
     title: 'Recibo de Pago de Nómina',
-    subtitle: `${periodo.nombre || 'Período'} · ${fmtFechaVE(periodo.desde)} — ${fmtFechaVE(periodo.hasta)}`,
+    subtitle: subtituloPeriodo(periodo),
     customBgColor:       [255, 255, 255],
     customAccentColor:   [0, 0, 0],
     customTextColor:     [0, 0, 0],

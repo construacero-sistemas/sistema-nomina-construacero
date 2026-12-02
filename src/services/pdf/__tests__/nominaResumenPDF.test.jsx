@@ -81,4 +81,16 @@ describe('nominaResumenPDF — hoja semanal horizontal', () => {
     expect(textos.some(t => t.includes('55.766,04'))).toBe(true)
     expect(docStub.save).toHaveBeenCalledWith('nomina-semana-48.pdf')
   })
+
+  it('no repite el rango de fechas en el subtítulo cuando periodo.nombre ya lo incluye', async () => {
+    const { generarNominaResumenPDFImpl } = await import('../nominaResumenPDF.impl.js')
+    await generarNominaResumenPDFImpl({
+      periodo: { nombre: 'Semana 49-2026 (26-nov. – 02-dic.)', desde: '2026-11-26', hasta: '2026-12-02', estado: 'abierto' },
+      lineas: [],
+      config: {},
+    })
+
+    expect(textos).toContain('Semana 49-2026 (26-nov. – 02-dic.)')
+    expect(textos.some(t => t.includes('Semana 49-2026 (26-nov. – 02-dic.) ·'))).toBe(false)
+  })
 })

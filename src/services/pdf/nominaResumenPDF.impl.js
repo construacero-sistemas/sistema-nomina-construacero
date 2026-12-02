@@ -16,6 +16,16 @@ function fecha(f) {
   return new Date(`${f}T12:00:00`).toLocaleDateString('es-VE', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
+function subtituloPeriodo(periodo) {
+  const nombre = String(periodo?.nombre || '').trim()
+  const tieneFechas = Boolean(periodo?.desde || periodo?.hasta)
+  const rango = tieneFechas ? `${fecha(periodo.desde)} – ${fecha(periodo.hasta)}` : ''
+  const yaIncluyeRango = /\([^)]*[–—-][^)]*\)/.test(nombre) || /\b\d{1,2}\s*[–—]\s*\d{1,2}\b/.test(nombre)
+  if (nombre && yaIncluyeRango) return nombre
+  if (nombre && rango) return `${nombre} · ${rango}`
+  return nombre || rango || 'Período'
+}
+
 function checkPage(doc, y, needed = 28) {
   const pageW = doc.internal.pageSize.getWidth()
   const pageH = doc.internal.pageSize.getHeight()
@@ -79,7 +89,7 @@ async function generarNominaResumenPDFImpl({
   const logoData = await cargarLogo(config.logo_url)
 
   const tasaCierre = Number(tasaCongelada?.valor) || 0
-  const subtituloBase = `${periodo.nombre || ''} · ${fecha(periodo.desde)} – ${fecha(periodo.hasta)}`
+  const subtituloBase = subtituloPeriodo(periodo)
   const subtitulo = tasaCierre > 0
     ? `${subtituloBase} · Tasa cierre: ${fmtBs(tasaCierre)}/$ (${tasaCongelada?.fuente || 'Cierre'})`
     : subtituloBase
