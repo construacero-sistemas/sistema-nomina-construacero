@@ -123,7 +123,35 @@ describe('nominaResumenPDF — hoja semanal horizontal', () => {
 
     expect(textos).toContain('3+2h noc')
     expect(textos.some(t => t.includes('noc = horas extra desde las') && t.includes('$5,00/h'))).toBe(true)
+    expect(textos).not.toContain('VAC.')
     expect(textos).not.toContain('Elaborado por')
     expect(textos).not.toContain('Autorizado por')
+  })
+
+  it('muestra columna VAC. cuando algún trabajador tiene días de vacaciones', async () => {
+    const { generarNominaResumenPDFImpl } = await import('../nominaResumenPDF.impl.js')
+    await generarNominaResumenPDFImpl({
+      periodo: { nombre: 'Semana 49', desde: '2026-11-26', hasta: '2026-12-02', estado: 'abierto' },
+      lineas: [{
+        id: 'l3',
+        empleado: { nombre: 'frailin lozano' },
+        salario_dia_usd_snap: 9.3333,
+        dias_trabajados: 0,
+        dias_descanso: 0,
+        dias_vacaciones: 7,
+        horas_extra: 0,
+        monto_extra_usd: 0,
+        bonos_usd: 0,
+        comisiones_pos_usd: 0,
+        deducciones_usd: 0,
+        total_bruto_usd: 0,
+        total_neto_usd: 0,
+        pagado: false,
+      }],
+      config: {},
+    })
+
+    expect(textos).toContain('VAC.')
+    expect(textos).toContain('7 d')
   })
 })

@@ -171,19 +171,37 @@ async function generarNominaResumenPDFImpl({
   y += kpiBoxH + 5
 
   // ── Tabla horizontal (251 mm <= contentW ~251.4 mm) ─────────────────────────
-  const cols = [
-    { label: 'EMPLEADO',     x: MARGIN + 0,   w: 48 },
-    { label: 'DÍAS TRAB.',   x: MARGIN + 48,  w: 18 },
-    { label: 'DESCANSO',     x: MARGIN + 66,  w: 18 },
-    { label: 'SUELDO SEM.',  x: MARGIN + 84,  w: 22 },
-    { label: 'BONO SEM.',    x: MARGIN + 106, w: 22 },
-    { label: 'H. EXTRA',     x: MARGIN + 128, w: 19 },
-    { label: 'DESC./FER.',   x: MARGIN + 147, w: 20 },
-    { label: 'OTROS',        x: MARGIN + 167, w: 17 },
-    { label: 'TOT. COBRAR',  x: MARGIN + 184, w: 23 },
-    { label: 'DESCUENTOS',   x: MARGIN + 207, w: 20 },
-    { label: 'NETO',         x: MARGIN + 227, w: 24 },
-  ]
+  const hayVacaciones = filas.some(f => Number(f.diasVacaciones || 0) > 0)
+  const C_SKY = [3, 105, 161]
+  const cols = hayVacaciones
+    ? [
+      { id: 'empleado',   label: 'EMPLEADO',     x: MARGIN + 0,   w: 44 },
+      { id: 'dias',       label: 'DÍAS TRAB.',   x: MARGIN + 44,  w: 17 },
+      { id: 'descanso',   label: 'DESCANSO',     x: MARGIN + 61,  w: 17 },
+      { id: 'sueldo',     label: 'SUELDO SEM.',  x: MARGIN + 78,  w: 20 },
+      { id: 'bono',       label: 'BONO SEM.',    x: MARGIN + 98,  w: 20 },
+      { id: 'extra',      label: 'H. EXTRA',     x: MARGIN + 118, w: 19 },
+      { id: 'descFer',    label: 'DESC./FER.',   x: MARGIN + 137, w: 19 },
+      { id: 'vacaciones', label: 'VAC.',         x: MARGIN + 156, w: 12 },
+      { id: 'otros',      label: 'OTROS',        x: MARGIN + 168, w: 16 },
+      { id: 'cobrar',     label: 'TOT. COBRAR',  x: MARGIN + 184, w: 22 },
+      { id: 'descuentos', label: 'DESCUENTOS',   x: MARGIN + 206, w: 20 },
+      { id: 'neto',       label: 'NETO',         x: MARGIN + 226, w: 25 },
+    ]
+    : [
+      { id: 'empleado',   label: 'EMPLEADO',     x: MARGIN + 0,   w: 48 },
+      { id: 'dias',       label: 'DÍAS TRAB.',   x: MARGIN + 48,  w: 18 },
+      { id: 'descanso',   label: 'DESCANSO',     x: MARGIN + 66,  w: 18 },
+      { id: 'sueldo',     label: 'SUELDO SEM.',  x: MARGIN + 84,  w: 22 },
+      { id: 'bono',       label: 'BONO SEM.',    x: MARGIN + 106, w: 22 },
+      { id: 'extra',      label: 'H. EXTRA',     x: MARGIN + 128, w: 19 },
+      { id: 'descFer',    label: 'DESC./FER.',   x: MARGIN + 147, w: 20 },
+      { id: 'otros',      label: 'OTROS',        x: MARGIN + 167, w: 17 },
+      { id: 'cobrar',     label: 'TOT. COBRAR',  x: MARGIN + 184, w: 23 },
+      { id: 'descuentos', label: 'DESCUENTOS',   x: MARGIN + 207, w: 20 },
+      { id: 'neto',       label: 'NETO',         x: MARGIN + 227, w: 24 },
+    ]
+  const col = Object.fromEntries(cols.map(c => [c.id, c]))
 
   function headers(yPos) {
     doc.setFillColor(240, 242, 245)
@@ -195,16 +213,16 @@ async function generarNominaResumenPDFImpl({
     return yPos + 8
   }
 
-  function montoConDetalle(col, monto, detalle = null, color = C_DARK, bold = false) {
+  function montoConDetalle(columna, monto, detalle = null, color = C_DARK, bold = false) {
     doc.setFont('helvetica', bold ? 'bold' : 'normal')
     doc.setFontSize(6.5)
     doc.setTextColor(...(Number(monto || 0) > 0 ? color : C_GRAY))
-    doc.text(Number(monto || 0) > 0 ? fmtUsd(monto) : '—', col.x + 1.5, y + 3.2)
+    doc.text(Number(monto || 0) > 0 ? fmtUsd(monto) : '—', columna.x + 1.5, y + 3.2)
     if (detalle) {
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(4.9)
       doc.setTextColor(...C_GRAY)
-      doc.text(String(detalle), col.x + 1.5, y + 6.2)
+      doc.text(String(detalle), columna.x + 1.5, y + 6.2)
     }
   }
 
@@ -222,28 +240,35 @@ async function generarNominaResumenPDFImpl({
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(6.5)
     doc.setTextColor(...C_DARK)
-    doc.text(String(f.nombre || '—').substring(0, 28), cols[0].x + 1.5, y + 3.2)
+    doc.text(String(f.nombre || '—').substring(0, hayVacaciones ? 26 : 28), col.empleado.x + 1.5, y + 3.2)
 
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(4.9)
     doc.setTextColor(...C_GRAY)
     const mensualTxt = Number(f.sueldoMensual || 0) > 0 ? `${fmtUsd(f.sueldoMensual)}/mes` : ''
-    doc.text(mensualTxt, cols[0].x + 1.5, y + 6.2)
+    doc.text(mensualTxt, col.empleado.x + 1.5, y + 6.2)
 
-    montoConDetalle(cols[1], f.valorDiasTrabajados, `${Number(f.diasTrabajados || 0)} d`)
-    montoConDetalle(cols[2], f.valorDescansoPagado, `${Number(f.diasDescansoPagados || 0)} d`)
-    montoConDetalle(cols[3], f.sueldoSemanal, null, C_DARK)
+    montoConDetalle(col.dias, f.valorDiasTrabajados, `${Number(f.diasTrabajados || 0)} d`)
+    montoConDetalle(col.descanso, f.valorDescansoPagado, `${Number(f.diasDescansoPagados || 0)} d`)
+    montoConDetalle(col.sueldo, f.sueldoSemanal, null, C_DARK)
     const bonoIncompleto = topeBono > 0 && Number(f.bonoSemanal || 0) > 0 && Number(f.bonoSemanal) < topeBono - 0.005
-    montoConDetalle(cols[4], f.bonoSemanal, bonoIncompleto ? `de ${fmtUsd(topeBono)}` : null, C_EMERALD)
-    montoConDetalle(cols[5], f.totalExtras, detalleExtrasPdf(f), C_AMBER)
-    montoConDetalle(cols[6], f.valorDescansoTrabajado, Number(f.diasDescansoTrabajados || 0) > 0 ? `${f.diasDescansoTrabajados} d` : null, C_DARK)
-    montoConDetalle(cols[7], f.otrosPagos, null, C_EMERALD)
-    montoConDetalle(cols[8], f.totalACobrar, null, C_DARK, true)
-    montoConDetalle(cols[9], f.descuentos, null, C_RED)
+    montoConDetalle(col.bono, f.bonoSemanal, bonoIncompleto ? `de ${fmtUsd(topeBono)}` : null, C_EMERALD)
+    montoConDetalle(col.extra, f.totalExtras, detalleExtrasPdf(f), C_AMBER)
+    montoConDetalle(col.descFer, f.valorDescansoTrabajado, Number(f.diasDescansoTrabajados || 0) > 0 ? `${f.diasDescansoTrabajados} d` : null, C_DARK)
+    if (hayVacaciones) {
+      const vacDias = Number(f.diasVacaciones || 0)
+      doc.setFont('helvetica', vacDias > 0 ? 'bold' : 'normal')
+      doc.setFontSize(6.5)
+      doc.setTextColor(...(vacDias > 0 ? C_SKY : C_GRAY))
+      doc.text(vacDias > 0 ? `${vacDias} d` : '—', col.vacaciones.x + 1.5, y + 3.2)
+    }
+    montoConDetalle(col.otros, f.otrosPagos, null, C_EMERALD)
+    montoConDetalle(col.cobrar, f.totalACobrar, null, C_DARK, true)
+    montoConDetalle(col.descuentos, f.descuentos, null, C_RED)
 
     const bsFila = bsDeFila(f)
     const subNeto = bsFila > 0 ? fmtBs(bsFila) : (f.pagado ? 'PAGADO' : null)
-    montoConDetalle(cols[10], f.neto, subNeto, C_EMERALD, true)
+    montoConDetalle(col.neto, f.neto, subNeto, C_EMERALD, true)
 
     y += 8.5
   })
@@ -257,29 +282,33 @@ async function generarNominaResumenPDFImpl({
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(6.8)
   doc.setTextColor(...C_DARK)
-  doc.text(`TOTALES (${filas.length})`, cols[0].x + 1.5, y + 4.8)
+  doc.text(`TOTALES (${filas.length})`, col.empleado.x + 1.5, y + 4.8)
 
   const paresTotales = [
-    [cols[1], totales.valorDiasTrabajados],
-    [cols[2], totales.valorDescansoPagado],
-    [cols[3], totales.sueldoSemanal],
-    [cols[4], totales.bonoSemanal],
-    [cols[5], totales.totalExtras],
-    [cols[6], totales.valorDescansoTrabajado],
-    [cols[7], totales.otrosPagos],
-    [cols[8], totales.totalACobrar],
-    [cols[9], totales.descuentos],
+    [col.dias, totales.valorDiasTrabajados],
+    [col.descanso, totales.valorDescansoPagado],
+    [col.sueldo, totales.sueldoSemanal],
+    [col.bono, totales.bonoSemanal],
+    [col.extra, totales.totalExtras],
+    [col.descFer, totales.valorDescansoTrabajado],
+    [col.otros, totales.otrosPagos],
+    [col.cobrar, totales.totalACobrar],
+    [col.descuentos, totales.descuentos],
   ]
-  for (const [col, val] of paresTotales) {
-    doc.setTextColor(...(col === cols[9] && Number(val || 0) > 0 ? C_RED : C_DARK))
-    doc.text(fmtUsd(val), col.x + 1.5, y + 4.8)
+  for (const [columna, val] of paresTotales) {
+    doc.setTextColor(...(columna === col.descuentos && Number(val || 0) > 0 ? C_RED : C_DARK))
+    doc.text(fmtUsd(val), columna.x + 1.5, y + 4.8)
+  }
+  if (hayVacaciones) {
+    doc.setTextColor(...C_SKY)
+    doc.text(`${Number(totales.diasVacaciones || 0)} d`, col.vacaciones.x + 1.5, y + 4.8)
   }
   doc.setTextColor(...C_EMERALD)
-  doc.text(fmtUsd(totales.neto), cols[10].x + 1.5, y + 4.8)
+  doc.text(fmtUsd(totales.neto), col.neto.x + 1.5, y + 4.8)
   if (totalBs > 0) {
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(5.2)
-    doc.text(fmtBs(totalBs), cols[10].x + 1.5, y + 8.3)
+    doc.text(fmtBs(totalBs), col.neto.x + 1.5, y + 8.3)
   }
 
   y += 12
