@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   Calculator,
   CheckCircle2,
-  Download,
   FileText,
   Lock,
   MoreVertical,
@@ -32,7 +31,6 @@ import { VENDEDORES_EN_NOMINA } from '../../config/comisionesVendedores.js'
 import HojaSemanal from './HojaSemanal.jsx'
 import LiquidacionModal from './LiquidacionModal'
 import ImportarComisionesPosModal from './ImportarComisionesPosModal.jsx'
-import { hojaACsv } from './hojaSemanalCsv.js'
 import { fmt } from './periodoDetalleUtils.js'
 
 const TACTIL = { touchAction: 'manipulation' }
@@ -44,16 +42,6 @@ function fmtFechaCorta(f) {
 
 function nombreYaTraeRango(nombre) {
   return /\([^)]*[–—-][^)]*\)/.test(String(nombre || '')) || /\b\d{1,2}\s*[–—]\s*\d{1,2}\b/.test(String(nombre || ''))
-}
-
-function descargarCsv(nombre, contenido) {
-  const blob = new Blob([contenido], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `hoja-semanal-${String(nombre || 'periodo').replace(/[^\w-]+/g, '-').toLowerCase()}.csv`
-  link.click()
-  URL.revokeObjectURL(url)
 }
 
 export default function SemanaEnCursoPanel({
@@ -153,12 +141,6 @@ export default function SemanaEnCursoPanel({
     }
   }
 
-  function exportarExcelCsv() {
-    if (!hojaData?.filas?.length) return
-    const csv = hojaACsv({ periodo, filas: hojaData.filas, totales: hojaData.totales, bsDe: bsDeFilaHoja })
-    descargarCsv(periodo.nombre, csv)
-  }
-
   const sincronizando = autoCalculo.estado === 'comprobando' || calcular.isPending
 
   return (
@@ -218,17 +200,6 @@ export default function SemanaEnCursoPanel({
             >
               <FileText size={14} className="text-rose-600" aria-hidden="true" />
               <span>{exportando ? 'Generando…' : 'PDF'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={exportarExcelCsv}
-              disabled={!hojaData?.filas?.length}
-              style={TACTIL}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
-            >
-              <Download size={14} className="text-emerald-700" aria-hidden="true" />
-              <span>Excel</span>
             </button>
 
             {puedeGestionarNomina && (
