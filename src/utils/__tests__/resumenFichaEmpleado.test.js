@@ -21,11 +21,11 @@ describe('resumenSalario (tarjeta del empleado)', () => {
     expect(r.horaExtra).toEqual({ monto: 2, fijo: false, factor: 2 })
   })
 
-  it('un sueldo muy bajo deja todo en bono (misma regla que la hoja)', () => {
+  it('un sueldo menor a $35 semanales queda solo en sueldo semanal (sin desglosar bono)', () => {
     const r = resumenSalario({ salarioDia: 3 })
     expect(r.semana).toBe(21)
-    expect(r.sueldoSemanal).toBe(0)
-    expect(r.bonoSemanal).toBe(21)
+    expect(r.sueldoSemanal).toBe(21)
+    expect(r.bonoSemanal).toBe(0)
   })
 })
 

@@ -6,6 +6,12 @@
 
 Esta bitácora reúne el trabajo realizado desde el inicio de la auditoría hasta el estado actual. En adelante, cada cambio debe agregar una entrada antes de considerarse terminado.
 
+## Corrección de filtro `configuracion_negocio` (horas extras a $2.50) y regla de bono semanal — 02/12/2026
+
+- **Filtro `cuenta_id=eq.` en `fetchConfigNomina` (`server/handlers/nomina.shared.js`):** se reemplazó `&cuenta_id=${cuentaId}` por `nominaTenantFilter(cuentaId)` (`&cuenta_id=eq.${cuentaId}`). El filtro anterior causaba HTTP 400 en PostgREST y hacía caer el cálculo en el respaldo por defecto (`nomina_factor_hora_extra: 1.5` sin `nomina_monto_hora_extra_usd`), ignorando el monto fijo de $2.50 y demás ajustes de `configuracion_negocio`.
+- **Sueldo semanal menor al bono ($35) sin desglose (`server/lib/nominaHoja.js`, `src/utils/resumenFichaEmpleado.js`, `HojaSemanal.jsx`, `TabEmpleados.jsx`, `ReglasPagoPanel.jsx`):** cuando la semana no alcanza el tope del bono semanal (`$35` por semana), no se desglosa bono (`bono = 0`) y el monto íntegro queda como `sueldo semanal`.
+- **Pruebas:** añadida prueba unitaria para `fetchConfigNomina` (`cuenta_id=eq.`) y actualizadas `nominaHoja.test.js`, `nomina.hoja.test.js` y `resumenFichaEmpleado.test.js`.
+
 ## Vacaciones por rango de fechas en $0 (migración 271) — 01/12/2026
 
 - **Regla acordada:** cada período de vacaciones (`desde..hasta`, inclusive) registrado para un trabajador deja todos los días dentro del rango en **$0** en la nómina (días hábiles, sábados, domingos y feriados), sin contarlos como faltas ni hacer perder el descanso remunerado de los días fuera del rango. El bono semanal baja de forma automática hasta $0 según la semana trabajada, y el pago de las vacaciones se realiza por fuera del sistema.

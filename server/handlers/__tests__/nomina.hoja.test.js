@@ -6,6 +6,7 @@ let operadorActual = OPERADORES.nomina
 vi.mock('../../lib/auth.js', () => ({ validateOperator: vi.fn(async () => authOk(operadorActual)) }))
 
 const H = await import('../nomina.js')
+const { fetchConfigNomina } = await import('../nomina.shared.js')
 let mock
 afterEach(() => { mock?.restore(); operadorActual = OPERADORES.nomina })
 
@@ -48,7 +49,7 @@ describe('hoja semanal del período', () => {
     })
     expect(body.totales).toMatchObject({ empleados: 1, totalACobrar: 69, neto: 49 })
     expect(mock.calls.every(call => call.method === 'GET')).toBe(true)
-    expect(mock.calls.filter(call => call.url.includes('/rest/v1/')).every(call => call.url.includes(`cuenta_id=eq.${OPERADORES.nomina.cuenta_id}`) || call.url.includes('configuracion_negocio'))).toBe(true)
+    expect(mock.calls.filter(call => call.url.includes('/rest/v1/')).every(call => call.url.includes(`cuenta_id=eq.${OPERADORES.nomina.cuenta_id}`))).toBe(true)
   })
 
   it('rechaza un periodoId inválido y uno inexistente', async () => {
@@ -97,5 +98,25 @@ describe('hoja semanal del período', () => {
       { match: '/configuracion_negocio', respond: [{}] },
     ])
     expect((await readResponse(await H.handleGetHojaSemanal(pedir(), ENV))).status).toBe(500)
+  })
+})
+
+describe('fetchConfigNomina', () => {
+  it('filtra configuracion_negocio con cuenta_id=eq. y conserva nomina_monto_hora_extra_usd', async () => {
+    const cuentaId = OPERADORES.nomina.cuenta_id
+    mock = installFetchMock([
+      {
+        match: `configuracion_negocio?limit=1&cuenta_id=eq.${cuentaId}`,
+        respond: [{
+          nomina_monto_hora_extra_usd: 2.5,
+          nomina_factor_hora_extra: 1.5,
+          nomina_bono_semanal_usd: 35,
+        }],
+      },
+    ])
+    const cfg = await fetchConfigNomina(ENV, { apikey: 'k' }, cuentaId)
+    expect(cfg.nomina_monto_hora_extra_usd).toBe(2.5)
+    expect(mock.calls).toHaveLength(1)
+    expect(mock.calls[0].url).toContain(`&cuenta_id=eq.${cuentaId}`)
   })
 })

@@ -3,7 +3,7 @@
 // reglas que la hoja semanal y el cálculo de la nómina:
 //   · mensual = diario × divisor (30)
 //   · semana  = diario × 7 (laborables + descanso, D-1)
-//   · bono semanal fijo de $35 que sale de la semana; el sueldo semanal es el resto (nunca negativo)
+//   · bono semanal fijo de $35 que sale de la semana si esta alcanza el tope; si no llega, queda todo en sueldo semanal (bono $0)
 //   · hora extra: el monto fijo de Configuración si existe; si no, tarifa × factor
 import { esDescansoSinTrabajo, esFaltaJustificada } from '../../server/lib/nominaDescanso.js'
 import { BONO_SEMANAL_USD } from '../../server/lib/nominaHoja.js'
@@ -29,7 +29,9 @@ function rangoFechasHasta(desde, hasta) {
 export function resumenSalario({ salarioDia, horasJornada = 8, divisorMensual = 30, configNomina = null, bono = BONO_SEMANAL_USD }) {
   const dia = Math.max(0, Number(salarioDia) || 0)
   const semana = r2(dia * 7)
-  const sueldoSemanal = r2(Math.min(semana, Math.max(0, semana - bono)))
+  const bonoTope = r2(Math.max(0, Number(bono) || 0))
+  const bonoSemanal = bonoTope > 0 && semana >= bonoTope ? bonoTope : 0
+  const sueldoSemanal = r2(semana - bonoSemanal)
   let horaExtra = null
   if (configNomina) {
     const fijo = Number(configNomina.nomina_monto_hora_extra_usd)
@@ -45,7 +47,7 @@ export function resumenSalario({ salarioDia, horasJornada = 8, divisorMensual = 
     mensual: r2(dia * (Number(divisorMensual) || 30)),
     semana,
     sueldoSemanal,
-    bonoSemanal: r2(semana - sueldoSemanal),
+    bonoSemanal,
     horaExtra,
   }
 }

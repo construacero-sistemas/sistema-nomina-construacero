@@ -1,6 +1,6 @@
 // server/handlers/nomina.shared.js
 import { jsonError } from '../lib/utils.js'
-import { requireNominaTenant } from '../lib/nominaTenant.js'
+import { nominaTenantFilter, requireNominaTenant } from '../lib/nominaTenant.js'
 import { rolesConCapacidad } from '../lib/permissions.js'
 import { COLUMNAS_REGLAS_LEY } from '../lib/nominaReglasLey.js'
 
@@ -140,7 +140,7 @@ export function construirPayloadAsistenciaManual({ empleadoId, fecha, horaEntrad
 }
 
 export async function fetchConfigNomina(env, headers, cuentaId) {
-  const filtro = cuentaId ? `&cuenta_id=${cuentaId}` : ''
+  const filtro = cuentaId ? nominaTenantFilter(cuentaId) : ''
   const base = 'nomina_factor_hora_extra,nomina_factor_sabado,nomina_factor_feriado,' +
     'nomina_monto_hora_extra_usd,nomina_monto_sabado_usd,nomina_monto_feriado_usd,nomina_feriado_modo,nomina_tipo_periodo,' +
     'nomina_horas_descanso,nomina_horas_jornada,nomina_hora_inicio,nomina_hora_fin'

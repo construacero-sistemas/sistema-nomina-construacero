@@ -519,7 +519,9 @@ function EmpleadoNominaCard({ config, resumen, avance = null, vacacionHoy = null
             <div className="flex items-start justify-between gap-2 pt-1 border-t border-slate-200/60">
               <span className="text-[11px] text-slate-500">
                 Semana
-                <span className="block text-[10px] text-slate-400">Sueldo ${fmt(resumen.sueldoSemanal)} + bono ${fmt(resumen.bonoSemanal)}</span>
+                <span className="block text-[10px] text-slate-400">
+                  {resumen.bonoSemanal > 0 ? `Sueldo $${fmt(resumen.sueldoSemanal)} + bono $${fmt(resumen.bonoSemanal)}` : `Solo sueldo $${fmt(resumen.sueldoSemanal)}`}
+                </span>
               </span>
               <div className="text-right">
                 <span className="text-xs font-black text-slate-800 block">${fmt(resumen.semana)}</span>

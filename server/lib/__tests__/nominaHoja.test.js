@@ -96,16 +96,16 @@ describe('armarHojaSemanal', () => {
     cuadra(fila)
   })
 
-  it('si la semana no llega a $35, el bono es la semana y el sueldo queda en 0 (Alejandra, 1 día)', () => {
+  it('si la semana no llega a $35, no se desglosa bono (0) y todo queda en sueldo semanal (Alejandra, 1 día)', () => {
     const caso = recibo({ id: 'e-6', nombre: 'Alejandra Hidalgo', mensual: 280, asistencias: [
       dia(DIAS[0]),
       ...DIAS.slice(1).map(f => dia(f, { ausencia: true })),
     ] })
     const [fila] = hoja([caso]).filas
     expect(fila.semana).toBeGreaterThan(0)
-    expect(fila.semana).toBeLessThanOrEqual(30.33)
-    expect(fila.bonoSemanal).toBeCloseTo(fila.semana, 2)
-    expect(fila.sueldoSemanal).toBe(0)
+    expect(fila.semana).toBeLessThan(35)
+    expect(fila.bonoSemanal).toBe(0)
+    expect(fila.sueldoSemanal).toBeCloseTo(fila.semana, 2)
     cuadra(fila)
   })
 
@@ -128,11 +128,11 @@ describe('armarHojaSemanal', () => {
     cuadra(fila)
   })
 
-  it('si la semana completa no supera el bono (sueldo muy bajo), todo es bono', () => {
+  it('si la semana completa no supera el bono (sueldo muy bajo), queda solo en sueldo semanal', () => {
     const caso = recibo({ id: 'e-5', nombre: 'Nuevo', mensual: 100, asistencias: [dia(DIAS[0]), ...DIAS.slice(1).map(f => dia(f, { ausencia: true }))] })
     const [fila] = hoja([caso]).filas
-    expect(fila.bonoSemanal).toBeCloseTo(fila.semana, 2)
-    expect(fila.sueldoSemanal).toBe(0)
+    expect(fila.bonoSemanal).toBe(0)
+    expect(fila.sueldoSemanal).toBeCloseTo(fila.semana, 2)
     cuadra(fila)
   })
 
@@ -187,9 +187,14 @@ describe('bono semanal guardado y por semana', () => {
     expect(repartoSemana({ linea, bonoSemanal: 35, semanas: 2 })).toMatchObject({ semana: 112, bono: 70, sueldo: 42 })
   })
 
-  it('el bono nunca supera la semana y no se suma (descanso trabajado fuera de la semana)', () => {
+  it('si la semana no llega al bono, queda solo en sueldo semanal y no usa descanso trabajado ni horas extra', () => {
     const linea = { salario_dia_usd_snap: 8, dias_trabajados: 3, dias_descanso: 0 }
-    expect(repartoSemana({ linea, diasDescansoTrabajados: 1, bonoSemanal: 35 })).toMatchObject({ semana: 16, bono: 16, sueldo: 0 })
+    expect(repartoSemana({ linea, diasDescansoTrabajados: 1, bonoSemanal: 35 })).toMatchObject({ semana: 16, bono: 0, sueldo: 16 })
+  })
+
+  it('si la semana llega exactamente al tope ($35), sí se desglosa el bono (bono 35, sueldo 0)', () => {
+    const linea = { salario_dia_usd_snap: 5, dias_trabajados: 5, dias_descanso: 2 }
+    expect(repartoSemana({ linea, bonoSemanal: 35 })).toMatchObject({ semana: 35, bono: 35, sueldo: 0 })
   })
 
   it('la hoja usa el bono guardado en el recibo aunque el bono vigente haya cambiado', () => {
@@ -209,9 +214,9 @@ describe('bono semanal guardado y por semana', () => {
     expect(fila.sueldoSemanal).toBeCloseTo(60, 2)
   })
 
-  it('repartoSemana con vacaciones: semana parcial baja el bono al tope disponible y semana en $0 da bono 0 y sueldo 0', () => {
+  it('repartoSemana con vacaciones: semana menor al bono queda en sueldo semanal (bono 0) y semana en $0 da ambos en 0', () => {
     const parcial = { salario_dia_usd_snap: 8, dias_trabajados: 2, dias_descanso: 0 }
-    expect(repartoSemana({ linea: parcial, bonoSemanal: 35 })).toMatchObject({ semana: 16, bono: 16, sueldo: 0 })
+    expect(repartoSemana({ linea: parcial, bonoSemanal: 35 })).toMatchObject({ semana: 16, bono: 0, sueldo: 16 })
 
     const completaVac = { salario_dia_usd_snap: 8, dias_trabajados: 0, dias_descanso: 0, dias_vacaciones: 7 }
     expect(repartoSemana({ linea: completaVac, bonoSemanal: 35 })).toMatchObject({ semana: 0, bono: 0, sueldo: 0 })

@@ -27,18 +27,19 @@ export function semanasDelPeriodo(desde, hasta) {
 }
 
 /**
- * Reparto de la semana de un recibo entre sueldo y bono (regla del usuario,
- * 19/11/2026): la semana son los días laborables trabajados más los días pagados
- * sin trabajar (descansos, feriados y faltas justificadas). El bono sale de ahí,
- * nunca de las horas extra ni del descanso trabajado, y no se suma: el sueldo es
- * lo que queda. Si la semana no alcanza, el bono es la semana y el sueldo 0.
+ * Reparto de la semana de un recibo entre sueldo y bono (regla del usuario):
+ * la semana son los días laborables trabajados más los días pagados sin trabajar
+ * (descansos, feriados y faltas justificadas). El bono sale de ahí, nunca de las
+ * horas extra ni del descanso trabajado, y no se suma: el sueldo es lo que queda.
+ * Si la semana no llega al tope del bono ($35 por semana), no se desglosa bono
+ * (bono = 0) y todo queda en sueldo semanal.
  */
 export function repartoSemana({ linea, diasDescansoTrabajados = 0, bonoSemanal = BONO_SEMANAL_USD, semanas = 1 }) {
   const sueldoDia = num(linea?.salario_dia_usd_snap)
   const diasTrabajados = Math.max(0, num(linea?.dias_trabajados) - diasDescansoTrabajados)
   const semana = r2((diasTrabajados + num(linea?.dias_descanso)) * sueldoDia)
   const bonoTope = r2(Math.max(0, num(bonoSemanal)) * Math.max(1, semanas))
-  const bono = semana > 0 ? r2(Math.min(bonoTope, semana)) : 0
+  const bono = bonoTope > 0 && semana >= bonoTope ? bonoTope : 0
   return { diasTrabajados, semana, bono, sueldo: r2(semana - bono) }
 }
 

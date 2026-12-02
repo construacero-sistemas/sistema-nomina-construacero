@@ -95,15 +95,15 @@ export default function HojaSemanal({ periodo, lineas = [], abierto, puedeGestio
   const columnas = columnasVisibles(filas)
   const tasaDe = fila => (fila.pagado && Number(fila.tasaPago) > 0 ? Number(fila.tasaPago) : Number(tasa) || 0)
   // El total a cobrar lleva debajo su cambio en bolívares; el resto, su cantidad.
-  // El bono sale de la semana: si la semana no llega al bono, se paga solo lo que
-  // alcanza. Debajo del monto se aclara «de $35,00 · semana incompleta».
+  // Si un recibo histórico guardó un bono parcial (> 0 y menor al tope), se aclara
+  // debajo «de $35,00»; cuando es 0 (semana < $35 o vacaciones), no se desglosa bono.
   const topeBono = Number(data.bonoSemanal || 0) * Math.max(1, Number(data.semanas) || 1)
   const detalleDe = (c, fila) => {
     if (c.id === 'totalACobrar') return tasaDe(fila) > 0 ? formatBs(Number(fila.totalACobrar) * tasaDe(fila)) : null
-    if (c.id === 'bonoSemanal') return topeBono > 0 && Number(fila.bonoSemanal) < topeBono - 0.005 ? `de $${usd(topeBono)}` : null
+    if (c.id === 'bonoSemanal') return topeBono > 0 && Number(fila.bonoSemanal) > 0 && Number(fila.bonoSemanal) < topeBono - 0.005 ? `de $${usd(topeBono)}` : null
     return c.detalle?.(fila) || null
   }
-  const tituloDe = (c, fila) => (c.id === 'bonoSemanal' && topeBono > 0 && Number(fila.bonoSemanal) < topeBono - 0.005
+  const tituloDe = (c, fila) => (c.id === 'bonoSemanal' && topeBono > 0 && Number(fila.bonoSemanal) > 0 && Number(fila.bonoSemanal) < topeBono - 0.005
     ? `Semana incompleta · tope $${usd(topeBono)}`
     : undefined)
   const totalACobrarBs = filas.reduce((s, fila) => s + Number(fila.totalACobrar) * tasaDe(fila), 0)
