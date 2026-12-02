@@ -14,6 +14,7 @@ import PuestosSugeridos from './PuestosSugeridos.jsx'
 import { VENDEDORES_EN_NOMINA } from '../../config/comisionesVendedores.js'
 import useReglasLey from '../../hooks/useReglasLey.js'
 import { formatRangoHoras12 } from '../../utils/timeUtils.js'
+import { capitalizarPalabras } from '../../utils/cuentasCustodiaUtils.js'
 
 // D-1: la semana pagada son 7 días (laborables + descanso), como la hoja semanal.
 const DIAS_SEMANA_PAGADOS = 7
@@ -33,7 +34,7 @@ export default function EmpleadoConfigModal({ modo, config, empleadosYaEnNomina 
   } = useNominaEmpleados()
 
   const [empleadoId, setEmpleadoId] = useState(config?.empleado_id ?? '')
-  const [nombre, setNombre] = useState(config?.empleado?.nombre ?? '')
+  const [nombre, setNombre] = useState(() => capitalizarPalabras(config?.empleado?.nombre ?? ''))
   const [documento, setDocumento] = useState(config?.empleado?.documento ?? '')
   const [cargo, setCargo]           = useState(config?.cargo ?? '')
   const [posVendedorId] = useState(config?.pos_vendedor_id ?? '')
@@ -143,11 +144,11 @@ export default function EmpleadoConfigModal({ modo, config, empleadosYaEnNomina 
         horaFin: horaFinGeneral,
       }
       if (esEdicion) {
-        const nombreLimpio = nombre.trim()
+        const nombreFormateado = capitalizarPalabras(nombre.trim())
         const nombreOriginal = String(config?.empleado?.nombre ?? '').trim()
         await actualizar.mutateAsync({
           id: config.id,
-          ...(nombreLimpio !== nombreOriginal ? { nombre: nombreLimpio } : {}),
+          ...(nombreFormateado !== nombreOriginal ? { nombre: nombreFormateado } : {}),
           cargo,
           salarioDiaUsd: salarioFinal,
           ...horarioFicha,
@@ -155,7 +156,7 @@ export default function EmpleadoConfigModal({ modo, config, empleadosYaEnNomina 
         })
       } else {
         await crear.mutateAsync({
-          empleadoId: empleadoId || undefined, nombre, documento, cargo,
+          empleadoId: empleadoId || undefined, nombre: capitalizarPalabras(nombre.trim()), documento, cargo,
           salarioDiaUsd: salarioFinal,
           ...horarioFicha,
           posVendedorId: posVendedorId || null,
@@ -184,7 +185,7 @@ export default function EmpleadoConfigModal({ modo, config, empleadosYaEnNomina 
   return (
     <Modal
       isOpen onClose={onClose}
-      title={esEdicion ? `Configurar: ${config?.empleado?.nombre ?? 'empleado'}` : 'Agregar empleado a nómina'}
+      title={esEdicion ? `Configurar: ${capitalizarPalabras(config?.empleado?.nombre) || 'empleado'}` : 'Agregar empleado a nómina'}
       className="max-w-lg">
       <form onSubmit={guardar} className="space-y-4">
         {error && (
@@ -219,7 +220,7 @@ export default function EmpleadoConfigModal({ modo, config, empleadosYaEnNomina 
                   <p className="mt-0.5 text-slate-500">Ingresa los datos para crear su ficha y asociarlo a Nómina.</p>
                 </div>
                 <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Nombre completo *" className={inputCls} disabled={cargando || Boolean(empleadoId)} />
+                  <input value={nombre} onChange={e => setNombre(e.target.value)} onBlur={() => setNombre(prev => capitalizarPalabras(prev))} placeholder="Nombre completo *" className={`${inputCls} capitalize`} disabled={cargando || Boolean(empleadoId)} />
                   <input value={documento} onChange={e => setDocumento(e.target.value)} placeholder="Cédula (opcional)" className={inputCls} disabled={cargando || Boolean(empleadoId)} />
                 </div>
                 {opcionesEmpleados.length > 0 && <CustomSelect value={empleadoId} onChange={setEmpleadoId} options={opcionesEmpleados} placeholder="O selecciona una persona ya registrada" disabled={cargando} />}
@@ -237,9 +238,10 @@ export default function EmpleadoConfigModal({ modo, config, empleadosYaEnNomina 
               type="text"
               value={nombre}
               onChange={e => setNombre(e.target.value)}
+              onBlur={() => setNombre(prev => capitalizarPalabras(prev))}
               placeholder="Nombre completo *"
               maxLength={160}
-              className={inputCls}
+              className={`${inputCls} capitalize`}
               disabled={cargando}
             />
           </div>

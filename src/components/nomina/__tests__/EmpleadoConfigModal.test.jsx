@@ -202,12 +202,30 @@ describe('Ficha de empleado — cargo, fecha y modalidad', () => {
     expect(screen.getByText('Escribe el nombre del empleado')).toBeInTheDocument()
     expect(mocks.actualizar).not.toHaveBeenCalled()
 
-    fireEvent.change(inputNombre, { target: { value: 'Niki Lozano' } })
+    fireEvent.change(inputNombre, { target: { value: 'niki lozano' } })
+    fireEvent.blur(inputNombre)
+    expect(inputNombre).toHaveValue('Niki Lozano')
     fireEvent.click(screen.getByRole('button', { name: 'Guardar empleado' }))
     await waitFor(() => expect(mocks.actualizar).toHaveBeenCalledTimes(1))
     expect(mocks.actualizar.mock.calls[0][0]).toMatchObject({
       id: 'cfg-1',
       nombre: 'Niki Lozano',
     })
+  })
+
+  it('capitaliza las iniciales aunque en BD venga en minúsculas (alejandra hidalgo → Alejandra Hidalgo)', async () => {
+    render(
+      <EmpleadoConfigModal
+        modo="editar"
+        config={{ ...config, empleado: { ...config.empleado, nombre: 'alejandra hidalgo' } }}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('heading', { name: 'Configurar: Alejandra Hidalgo' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Nombre completo')).toHaveValue('Alejandra Hidalgo')
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar empleado' }))
+    await waitFor(() => expect(mocks.actualizar).toHaveBeenCalledWith(expect.objectContaining({
+      nombre: 'Alejandra Hidalgo',
+    })))
   })
 })
