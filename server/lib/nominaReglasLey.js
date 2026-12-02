@@ -20,6 +20,10 @@ export const REGLAS_LEY_DEFAULT = Object.freeze({
   // Regla del usuario (19/11/2026): el bono semanal sale de la semana (no se suma
   // al sueldo). Por defecto $35, editable en Configuración (migración 268).
   bonoSemanalUsd: 35,
+  // Regla del usuario (02/12/2026): las horas extras corridas a partir de la hora
+  // de corte (por defecto 20:00 / 8:00 PM) se pagan a un monto fijo USD (por defecto $5).
+  horaExtraNocturnaDesde: '20:00',
+  montoHoraExtraNocturnaUsd: 5,
 })
 
 /** Lo que manda la ley (art. 119): el descanso se pierde desde la 2.ª falta. */
@@ -29,6 +33,7 @@ export const LIMITES_REGLAS_LEY = Object.freeze({
   divisorMensual: Object.freeze({ min: 1, max: 31 }),
   faltasPierdeDescanso: Object.freeze({ min: 0, max: 7 }),
   bonoSemanalUsd: Object.freeze({ min: 0, max: 10000 }),
+  montoHoraExtraNocturnaUsd: Object.freeze({ min: 0.01, max: 10000 }),
   // 1 = lunes … 6 = sábado. El domingo nunca es laborable (art. 184: es feriado).
   diaLaborable: Object.freeze({ min: 1, max: 6 }),
 })
@@ -40,6 +45,8 @@ export const COLUMNAS_REGLAS_LEY = Object.freeze([
   'nomina_descanso_remunerado',
   'nomina_faltas_pierde_descanso',
   'nomina_bono_semanal_usd',
+  'nomina_hora_extra_nocturna_desde',
+  'nomina_monto_hora_extra_nocturna_usd',
 ])
 
 function diasValidos(dias) {
@@ -62,15 +69,61 @@ function enteroEnRango(valor, { min, max }) {
   return Number.isInteger(n) && n >= min && n <= max ? n : null
 }
 
+/** Valida una hora de corte `HH:MM` (acepta `HH:MM:SS`) y devuelve `HH:MM`, o `null`. */
+export function horaCorteValida(valor) {
+  if (typeof valor !== 'string') return null
+  const match = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(valor.trim())
+  return match ? `${match[1]}:${match[2]}` : null
+}
+
+function minutosDeHHMM(hora) {
+  const limpia = horaCorteValida(hora)
+  if (!limpia) return null
+  return Number(limpia.slice(0, 2)) * 60 + Number(limpia.slice(3, 5))
+}
+
+/**
+ * Divide las horas extras corridas al final de la jornada en normales (antes de
+ * `corteHHMM`) y nocturnas (a partir de `corteHHMM`, incluyendo cruce de medianoche).
+ * Única fuente compartida por el motor de cálculo y las vistas previas de asistencia.
+ */
+export function dividirHorasExtraNocturna({ horaEntrada = null, horaSalida = null, horasExtra = 0, corteHHMM = null }) {
+  const total = Number(horasExtra)
+  if (!Number.isFinite(total) || total <= 0) return { normales: 0, nocturnas: 0 }
+  const corteMin = minutosDeHHMM(corteHHMM)
+  let salMin = minutosDeHHMM(horaSalida)
+  if (corteMin === null || salMin === null) return { normales: Math.round(total * 10000) / 10000, nocturnas: 0 }
+
+  const entMin = minutosDeHHMM(horaEntrada)
+  const extraMin = Math.round(total * 60)
+  if ((entMin !== null && salMin < entMin) || (entMin === null && salMin < extraMin)) {
+    salMin += 24 * 60
+  }
+
+  const inicioExtra = salMin - extraMin
+  const nocMin = Math.min(extraMin, Math.max(0, salMin - Math.max(inicioExtra, corteMin)))
+  const nocturnas = Math.round((nocMin / 60) * 10000) / 10000
+  const normales = Math.round(Math.max(0, total - nocturnas) * 10000) / 10000
+  return { normales, nocturnas }
+}
+
 /** Reglas efectivas a partir de una fila de configuración (cualquier campo ausente o inválido → ley vigente). */
 export function reglasLeyDeConfig(config = {}) {
   const cfg = config || {}
+  const montoNocturnoRaw = cfg.nomina_monto_hora_extra_nocturna_usd
+  const montoHoraExtraNocturnaUsd = montoNocturnoRaw === null || montoNocturnoRaw === ''
+    ? null
+    : montoNocturnoRaw === undefined
+      ? REGLAS_LEY_DEFAULT.montoHoraExtraNocturnaUsd
+      : (montoEnRango(montoNocturnoRaw, LIMITES_REGLAS_LEY.montoHoraExtraNocturnaUsd) ?? REGLAS_LEY_DEFAULT.montoHoraExtraNocturnaUsd)
   return {
     divisorMensual: enteroEnRango(cfg.nomina_divisor_mensual, LIMITES_REGLAS_LEY.divisorMensual) ?? REGLAS_LEY_DEFAULT.divisorMensual,
     diasLaborablesDefault: diasValidos(cfg.nomina_dias_laborables_default) ?? [...REGLAS_LEY_DEFAULT.diasLaborablesDefault],
     descansoRemunerado: typeof cfg.nomina_descanso_remunerado === 'boolean' ? cfg.nomina_descanso_remunerado : REGLAS_LEY_DEFAULT.descansoRemunerado,
     faltasPierdeDescanso: enteroEnRango(cfg.nomina_faltas_pierde_descanso, LIMITES_REGLAS_LEY.faltasPierdeDescanso) ?? REGLAS_LEY_DEFAULT.faltasPierdeDescanso,
     bonoSemanalUsd: montoEnRango(cfg.nomina_bono_semanal_usd, LIMITES_REGLAS_LEY.bonoSemanalUsd) ?? REGLAS_LEY_DEFAULT.bonoSemanalUsd,
+    horaExtraNocturnaDesde: horaCorteValida(cfg.nomina_hora_extra_nocturna_desde) ?? REGLAS_LEY_DEFAULT.horaExtraNocturnaDesde,
+    montoHoraExtraNocturnaUsd,
   }
 }
 
@@ -103,6 +156,20 @@ export function validarReglasLey(body = {}) {
     const valor = montoEnRango(body.nomina_bono_semanal_usd, LIMITES_REGLAS_LEY.bonoSemanalUsd)
     if (valor === null) return { fields: {}, error: 'El bono semanal debe ser un monto entre $0 y $10.000' }
     fields.nomina_bono_semanal_usd = valor
+  }
+  if (body.nomina_hora_extra_nocturna_desde !== undefined) {
+    const hora = horaCorteValida(body.nomina_hora_extra_nocturna_desde)
+    if (!hora) return { fields: {}, error: 'La hora de corte nocturna debe tener formato HH:MM (ej. 20:00)' }
+    fields.nomina_hora_extra_nocturna_desde = hora
+  }
+  if (body.nomina_monto_hora_extra_nocturna_usd !== undefined) {
+    if (body.nomina_monto_hora_extra_nocturna_usd === null || body.nomina_monto_hora_extra_nocturna_usd === '') {
+      fields.nomina_monto_hora_extra_nocturna_usd = null
+    } else {
+      const valor = montoEnRango(body.nomina_monto_hora_extra_nocturna_usd, LIMITES_REGLAS_LEY.montoHoraExtraNocturnaUsd)
+      if (valor === null) return { fields: {}, error: 'El monto de la hora extra nocturna debe ser mayor que $0 y hasta $10.000' }
+      fields.nomina_monto_hora_extra_nocturna_usd = valor
+    }
   }
   return { fields, error: null }
 }

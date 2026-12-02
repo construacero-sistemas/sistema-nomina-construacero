@@ -12,7 +12,8 @@ import useAuthStore from '../../../compat/store/useAuthStore.js'
 import { tieneCapacidad } from '../../config/accesoModulos.js'
 import { Switch } from '../ui/index.js'
 import { NOMBRE_DIA_CORTO } from '../../utils/diasLaborables.js'
-import { FALTAS_PIERDE_DESCANSO_LEY, LIMITES_REGLAS_LEY, REGLAS_LEY_DEFAULT, reglasLeyDeConfig } from '../../../server/lib/nominaReglasLey.js'
+import { FALTAS_PIERDE_DESCANSO_LEY, LIMITES_REGLAS_LEY, REGLAS_LEY_DEFAULT, horaCorteValida, reglasLeyDeConfig } from '../../../server/lib/nominaReglasLey.js'
+import { formatHora12 } from '../../utils/timeUtils.js'
 
 const inputCls = 'w-full min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-[16px] sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-50'
 
@@ -61,6 +62,11 @@ function estadoDesdeConfig(config) {
     descanso: reglas.descansoRemunerado,
     faltas: String(reglas.faltasPierdeDescanso),
     bono: String(reglas.bonoSemanalUsd),
+    extraNocturnaActiva: reglas.montoHoraExtraNocturnaUsd !== null,
+    extraNocturnaDesde: reglas.horaExtraNocturnaDesde,
+    extraNocturnaMonto: reglas.montoHoraExtraNocturnaUsd != null
+      ? String(reglas.montoHoraExtraNocturnaUsd)
+      : String(REGLAS_LEY_DEFAULT.montoHoraExtraNocturnaUsd),
   }
 }
 
@@ -95,6 +101,20 @@ function construirPayload(form) {
   const { min: bMin, max: bMax } = LIMITES_REGLAS_LEY.bonoSemanalUsd
   if (String(form.bono ?? '').trim() === '' || !Number.isFinite(bono) || bono < bMin || bono > bMax) return { error: `El bono semanal debe ser un monto entre $${bMin} y $${bMax}` }
   payload.nomina_bono_semanal_usd = Math.round(bono * 100) / 100
+
+  const corteNocturno = horaCorteValida(form.extraNocturnaDesde)
+  if (!corteNocturno) return { error: 'Hora extra nocturna: indica una hora de corte válida (ej. 20:00)' }
+  payload.nomina_hora_extra_nocturna_desde = corteNocturno
+  if (form.extraNocturnaActiva) {
+    const montoNoc = Number(String(form.extraNocturnaMonto ?? '').replace(',', '.'))
+    const { min: nMin, max: nMax } = LIMITES_REGLAS_LEY.montoHoraExtraNocturnaUsd
+    if (String(form.extraNocturnaMonto ?? '').trim() === '' || !Number.isFinite(montoNoc) || montoNoc < nMin || montoNoc > nMax) {
+      return { error: `Hora extra nocturna: el monto debe ser mayor que $0 y hasta $${nMax}` }
+    }
+    payload.nomina_monto_hora_extra_nocturna_usd = Math.round(montoNoc * 100) / 100
+  } else {
+    payload.nomina_monto_hora_extra_nocturna_usd = null
+  }
   return { payload }
 }
 
@@ -129,8 +149,11 @@ export default function ReglasPagoPanel({ config }) {
       dias: [...REGLAS_LEY_DEFAULT.diasLaborablesDefault],
       descanso: REGLAS_LEY_DEFAULT.descansoRemunerado,
       faltas: String(FALTAS_PIERDE_DESCANSO_LEY),
-      // El bono no es de la ley: se conserva el que esté escrito.
+      // El bono y la tarifa nocturna no son de la ley: se conservan los que estén escritos.
       bono: actual.bono,
+      extraNocturnaActiva: actual.extraNocturnaActiva,
+      extraNocturnaDesde: actual.extraNocturnaDesde,
+      extraNocturnaMonto: actual.extraNocturnaMonto,
     })
   }
 
@@ -238,6 +261,49 @@ export default function ReglasPagoPanel({ config }) {
               value={actual.bono} onChange={e => cambiar({ bono: e.target.value })} />
           </label>
           <p className="text-[11px] text-slate-500">Sale de la semana (días trabajados + días pagados sin trabajar); no se suma al sueldo: el sueldo semanal es lo que queda. Si la semana no llega al bono, queda íntegra en sueldo semanal y no se desglosa bono. Se aplica una vez por semana del período y cada semana guarda el bono que le tocó al calcular, así que cambiarlo no altera períodos ya calculados o pagados. Por defecto: ${REGLAS_LEY_DEFAULT.bonoSemanalUsd}.</p>
+        </Bloque>
+
+        <Bloque titulo="Hora extra nocturna">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs text-slate-600">Tarifa especial para extras corridas después de cierta hora</span>
+            <Switch
+              checked={actual.extraNocturnaActiva}
+              onChange={() => !bloqueado && cambiar({ extraNocturnaActiva: !actual.extraNocturnaActiva })}
+              label="Activar tarifa nocturna de hora extra"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label className="block min-w-0">
+              <span className="mb-1 block text-[11px] font-bold text-slate-500">A partir de (hora)</span>
+              <input
+                type="time"
+                className={inputCls}
+                disabled={bloqueado || !actual.extraNocturnaActiva}
+                aria-label="Hora de corte para hora extra nocturna"
+                value={actual.extraNocturnaDesde}
+                onChange={e => cambiar({ extraNocturnaDesde: e.target.value })}
+              />
+            </label>
+            <label className="block min-w-0">
+              <span className="mb-1 flex items-center gap-1 text-[11px] font-bold text-slate-500">
+                <DollarSign size={12} /> Monto en USD / hora
+              </span>
+              <input
+                type="text"
+                inputMode="decimal"
+                className={inputCls}
+                disabled={bloqueado || !actual.extraNocturnaActiva}
+                aria-label="Monto en dólares de la hora extra nocturna"
+                value={actual.extraNocturnaMonto}
+                onChange={e => cambiar({ extraNocturnaMonto: e.target.value })}
+              />
+            </label>
+          </div>
+          <p className="text-[11px] text-slate-500">
+            {actual.extraNocturnaActiva
+              ? `Las horas extras que pasen de las ${formatHora12(actual.extraNocturnaDesde || REGLAS_LEY_DEFAULT.horaExtraNocturnaDesde)} se pagan a $${actual.extraNocturnaMonto || REGLAS_LEY_DEFAULT.montoHoraExtraNocturnaUsd} USD cada una; las anteriores usan la tarifa normal de hora extra.`
+              : 'Desactivada: todas las horas extras se pagan con la tarifa normal.'}
+          </p>
         </Bloque>
       </div>
 

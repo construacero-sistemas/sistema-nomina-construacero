@@ -10,6 +10,8 @@ import {
   sumarHorasHHMM,
 } from '../../../../server/lib/asistenciaExcepciones.js'
 import { formatHora12 } from '../../../utils/timeUtils'
+import { dividirHorasExtraNocturna } from '../../../../server/lib/nominaReglasLey.js'
+import useReglasLey from '../../../hooks/useReglasLey.js'
 
 const TACTIL = { touchAction: 'manipulation' }
 
@@ -24,11 +26,20 @@ export default function HorasExtraInline({
 }) {
   const [valor, setValor] = useState(horasActuales > 0 ? String(horasActuales) : '1')
   const [error, setError] = useState('')
+  const { horaExtraNocturnaDesde, montoHoraExtraNocturnaUsd } = useReglasLey()
 
   const horasPreview = normalizarHorasExtra(valor)
-  const salidaEstimada = horasPreview && horasPreview > 0 && horaFinBase
-    ? formatHora12(sumarHorasHHMM(horaFinBase, horasPreview))
+  const salidaHHMM = horasPreview && horasPreview > 0 && horaFinBase
+    ? sumarHorasHHMM(horaFinBase, horasPreview)
     : null
+  const salidaEstimada = salidaHHMM ? formatHora12(salidaHHMM) : null
+  const repartoNocturno = montoHoraExtraNocturnaUsd > 0 && horasPreview > 0 && salidaHHMM
+    ? dividirHorasExtraNocturna({
+      horaSalida: salidaHHMM,
+      horasExtra: horasPreview,
+      corteHHMM: horaExtraNocturnaDesde,
+    })
+    : { normales: horasPreview || 0, nocturnas: 0 }
 
   function guardarValor(raw) {
     const num = normalizarHorasExtra(raw)
@@ -103,9 +114,17 @@ export default function HorasExtraInline({
       </label>
 
       {salidaEstimada && (
-        <p className="text-[11px] font-semibold text-amber-900">
-          Salida estimada: <strong>{salidaEstimada}</strong> (+{horasPreview} h sobre su jornada)
-        </p>
+        <div className="space-y-0.5">
+          <p className="text-[11px] font-semibold text-amber-900">
+            Salida estimada: <strong>{salidaEstimada}</strong> (+{horasPreview} h sobre su jornada)
+          </p>
+          {repartoNocturno.nocturnas > 0 && (
+            <p className="text-[11px] font-bold text-indigo-900">
+              {repartoNocturno.normales > 0 ? `${repartoNocturno.normales} h normal + ` : ''}
+              {repartoNocturno.nocturnas} h desde {formatHora12(horaExtraNocturnaDesde)} (${montoHoraExtraNocturnaUsd}/h)
+            </p>
+          )}
+        </div>
       )}
       {error && <p role="alert" className="text-[11px] font-bold text-rose-700">{error}</p>}
 

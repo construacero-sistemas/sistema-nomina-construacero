@@ -25,6 +25,9 @@ export const COLUMNAS = [
 
 const dias = n => `${cantidad(n)} ${Number(n) === 1 ? 'día' : 'días'}`
 const horas = n => `${cantidad(n)} h`
+const detalleExtras = (total, nocturnas) => (
+  Number(nocturnas || 0) > 0 ? `${cantidad(total)} h (${cantidad(nocturnas)} noc)` : horas(total)
+)
 
 // Columnas de PANTALLA (tabla y fichas): más compactas que las del Excel. Cada
 // cantidad va debajo de su monto en la misma celda («$40,00 / 5 días») y las
@@ -40,7 +43,7 @@ export const COLUMNAS_PANTALLA = [
   { id: 'valorDescansoPagado', grupo: 'semana', titulo: 'Descanso', detalle: f => dias(f.diasDescansoPagados) },
   { id: 'sueldoSemanal', grupo: 'pago', titulo: 'Sueldo semanal' },
   { id: 'bonoSemanal', grupo: 'pago', titulo: 'Bono semanal' },
-  { id: 'totalExtras', grupo: 'adicionales', titulo: 'Horas extra', detalle: f => horas(f.horasExtra), detalleTotal: t => horas(t.horasExtra) },
+  { id: 'totalExtras', grupo: 'adicionales', titulo: 'Horas extra', detalle: f => detalleExtras(f.horasExtra, f.horasExtraNocturnas), detalleTotal: t => detalleExtras(t.horasExtra, t.horasExtraNocturnas) },
   { id: 'valorDescansoTrabajado', grupo: 'adicionales', titulo: 'Desc. o feriado trab.', detalle: f => dias(f.diasDescansoTrabajados), detalleTotal: t => dias(t.diasDescansoTrabajados) },
   { id: 'diasVacaciones', grupo: 'adicionales', titulo: 'Vacaciones (días)', opcional: true, esCantidad: true },
   { id: 'otrosPagos', grupo: 'adicionales', titulo: 'Otros pagos', opcional: true },

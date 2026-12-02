@@ -92,5 +92,38 @@ describe('nominaResumenPDF — hoja semanal horizontal', () => {
 
     expect(textos).toContain('Semana 49-2026 (26-nov. – 02-dic.)')
     expect(textos.some(t => t.includes('Semana 49-2026 (26-nov. – 02-dic.) ·'))).toBe(false)
+    expect(textos).not.toContain('Elaborado por')
+    expect(textos).not.toContain('Autorizado por')
+  })
+
+  it('muestra desglose compacto de horas extras nocturnas y nota al pie sin bloque de firmas', async () => {
+    const { generarNominaResumenPDFImpl } = await import('../nominaResumenPDF.impl.js')
+    await generarNominaResumenPDFImpl({
+      periodo: { nombre: 'Semana 50', desde: '2026-12-03', hasta: '2026-12-09', estado: 'abierto' },
+      lineas: [{
+        id: 'l2',
+        empleado: { nombre: 'juan moreno' },
+        salario_dia_usd_snap: 8,
+        dias_trabajados: 5,
+        dias_descanso: 2,
+        horas_extra: 5,
+        horas_extra_nocturnas: 2,
+        monto_extra_usd: 17.5,
+        monto_extra_nocturna_usd: 10,
+        hora_extra_nocturna_desde_snap: '20:00',
+        bonos_usd: 0,
+        comisiones_pos_usd: 0,
+        deducciones_usd: 0,
+        total_bruto_usd: 73.5,
+        total_neto_usd: 73.5,
+        pagado: false,
+      }],
+      config: {},
+    })
+
+    expect(textos).toContain('3+2h noc')
+    expect(textos.some(t => t.includes('noc = horas extra desde las') && t.includes('$5,00/h'))).toBe(true)
+    expect(textos).not.toContain('Elaborado por')
+    expect(textos).not.toContain('Autorizado por')
   })
 })

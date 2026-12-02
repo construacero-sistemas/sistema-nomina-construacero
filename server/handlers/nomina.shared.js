@@ -146,11 +146,19 @@ export async function fetchConfigNomina(env, headers, cuentaId) {
     'nomina_horas_descanso,nomina_horas_jornada,nomina_hora_inicio,nomina_hora_fin'
   const leer = select => fetch(`${env.SUPABASE_URL}/rest/v1/configuracion_negocio?limit=1${filtro}&select=${select}`, { headers })
   try {
-    // Reglas de la ley (migración 263). Si la base aún no las tiene, se leen los
-    // factores igual y el cálculo usa la ley vigente para esas reglas: nunca se
-    // cae a los factores por defecto solo porque falta una columna nueva.
-    let res = await leer(`${base},${COLUMNAS_REGLAS_LEY.join(',')}`)
-    if (res.status === 400) res = await leer(base)
+    // Reglas de la ley (migraciones 263, 268 y 272). Si a la base le falta una
+    // columna reciente, se retira solo esa para conservar el resto de las reglas.
+    const colsReglas = [...COLUMNAS_REGLAS_LEY]
+    let res = await leer(`${base},${colsReglas.join(',')}`)
+    for (let intento = 0; intento < 3 && res.status === 400; intento += 1) {
+      const detalle = await res.text().catch(() => '')
+      const antes = colsReglas.length
+      for (let i = colsReglas.length - 1; i >= 0; i -= 1) {
+        if (detalle.includes(colsReglas[i])) colsReglas.splice(i, 1)
+      }
+      res = await leer(colsReglas.length && colsReglas.length < antes ? `${base},${colsReglas.join(',')}` : base)
+      if (colsReglas.length === antes) break
+    }
     if (res.ok) {
       const [cfg] = await res.json()
       if (cfg) return cfg

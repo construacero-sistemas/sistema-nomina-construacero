@@ -4,6 +4,7 @@
 
 import { calcularDescansoRemunerado, diasHabilesPresuntos, esDescansoSinTrabajo, esFaltaJustificada, normalizarFechasVacaciones } from './nominaDescanso.js'
 import { diaSemanaDeFecha, trabajaEnFecha } from './nominaHorarios.js'
+import { dividirHorasExtraNocturna, horaCorteValida } from './nominaReglasLey.js'
 
 /**
  * Calcula los campos derivados de un registro de asistencia.
@@ -130,14 +131,24 @@ export function calcularLineaNomina(asistencias, configEmpleado, configNomina, b
   const modoFeriado    = configNomina.nomina_feriado_modo === 'monto_fijo' ? 'monto_fijo' : 'factor'
   const usaFeriadoFijo = modoFeriado === 'monto_fijo' && Number.isFinite(montoFeriadoFijoNumero) && montoFeriadoFijoNumero > 0
 
-  let diasTrabajados = 0
-  let horasNormales  = 0
-  let horasExtra     = 0
-  let diasSabado     = 0
+  // Tarifa nocturna para horas extras corridas a partir de la hora de corte (migración 272).
+  // NULL o vacío = desactivada (todas las horas extras usan la tarifa normal).
+  const montoExtraNocturnaRaw    = configNomina.nomina_monto_hora_extra_nocturna_usd
+  const montoExtraNocturnaNumero = Number(montoExtraNocturnaRaw)
+  const corteNocturno            = horaCorteValida(configNomina.nomina_hora_extra_nocturna_desde) || '20:00'
+  const usaExtraNocturna         = montoExtraNocturnaRaw !== null && montoExtraNocturnaRaw !== ''
+    && Number.isFinite(montoExtraNocturnaNumero) && montoExtraNocturnaNumero > 0
+
+  let diasTrabajados      = 0
+  let horasNormales       = 0
+  let horasExtra          = 0
+  let horasExtraNormales  = 0
+  let horasExtraNocturnas = 0
+  let diasSabado          = 0
   let diasSabadoSinFeriado = 0
-  let diasFeriado    = 0
-  let diasAusencia   = 0
-  let diasJustificados = 0
+  let diasFeriado         = 0
+  let diasAusencia        = 0
+  let diasJustificados    = 0
 
   const vac = normalizarFechasVacaciones(contexto?.fechasVacaciones)
   const asistenciasEfectivas = vac.size
@@ -191,7 +202,20 @@ export function calcularLineaNomina(asistencias, configEmpleado, configNomina, b
     }
 
     horasNormales += Number(a.horas_normales || 0)
-    horasExtra    += Number(a.horas_extra    || 0)
+    const extraFila = Number(a.horas_extra || 0)
+    horasExtra += extraFila
+    if (usaExtraNocturna && extraFila > 0) {
+      const { normales, nocturnas } = dividirHorasExtraNocturna({
+        horaEntrada: a.hora_entrada,
+        horaSalida: a.hora_salida,
+        horasExtra: extraFila,
+        corteHHMM: corteNocturno,
+      })
+      horasExtraNormales  += normales
+      horasExtraNocturnas += nocturnas
+    } else {
+      horasExtraNormales  += extraFila
+    }
   }
 
   // Asistencia por defecto (Opción A, 24/11/2026): todo día hábil del período
@@ -224,10 +248,15 @@ export function calcularLineaNomina(asistencias, configEmpleado, configNomina, b
     }
   }
 
-  // Montos. Con monto fijo por hora extra: cada hora extra paga la cifra fija.
-  const montoExtra = usaExtraFija
-    ? round4(horasExtra * montoExtraFijoNumero)
-    : round4(horasExtra * tarifaHora * factorExtra)
+  // Montos. Con monto fijo por hora extra: cada hora extra normal paga la cifra fija.
+  // Si aplica tarifa nocturna (migración 272), el tramo >= hora de corte se paga al monto nocturno.
+  const montoExtraNormal = usaExtraFija
+    ? round4(horasExtraNormales * montoExtraFijoNumero)
+    : round4(horasExtraNormales * tarifaHora * factorExtra)
+  const montoExtraNocturna = usaExtraNocturna && horasExtraNocturnas > 0
+    ? round4(horasExtraNocturnas * montoExtraNocturnaNumero)
+    : 0
+  const montoExtra = round4(montoExtraNormal + montoExtraNocturna)
   // Sábado fijo: el monto SUSTITUYE el pago del día, así que esos días salen
   // del pago normal. Sin monto fijo: el día suma normal y solo se paga el recargo.
   // Feriado en modo monto fijo sigue la misma convención que el sábado fijo.
@@ -264,15 +293,18 @@ export function calcularLineaNomina(asistencias, configEmpleado, configNomina, b
     salario_dia_usd_snap: salarioDia,
     horas_jornada_snap:   horasJornada,
     dias_trabajados:      round1(diasTrabajados),
-    horas_normales:       round2(horasNormales),
-    horas_extra:          round2(horasExtra),
-    dias_sabado:          diasSabado,
-    dias_feriado:         diasFeriado,
-    dias_ausencia:        diasAusencia,
-    dias_descanso:        diasDescanso,
-    dias_vacaciones:      diasVacaciones,
-    monto_normal_usd:     montoNormal,
-    monto_extra_usd:      montoExtra,
+    horas_normales:                 round2(horasNormales),
+    horas_extra:                    round2(horasExtra),
+    horas_extra_nocturnas:          round2(horasExtraNocturnas),
+    dias_sabado:                    diasSabado,
+    dias_feriado:                   diasFeriado,
+    dias_ausencia:                  diasAusencia,
+    dias_descanso:                  diasDescanso,
+    dias_vacaciones:                diasVacaciones,
+    monto_normal_usd:               montoNormal,
+    monto_extra_usd:                montoExtra,
+    monto_extra_nocturna_usd:       montoExtraNocturna,
+    hora_extra_nocturna_desde_snap: usaExtraNocturna && horasExtraNocturnas > 0 ? corteNocturno : null,
     monto_sabado_usd:     montoSabado,
     monto_feriado_usd:    montoFeriado,
     bonos_usd:            round4(bonosSeguros),

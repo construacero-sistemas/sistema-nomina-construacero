@@ -6,10 +6,25 @@ import { cargarLogo } from '../../../compat/services/pdf/pdfLogo.js'
 import { WATERMARK_LOGO } from '../../../compat/services/pdf/watermarkBase64.js'
 import { armarHojaSemanal, semanasDelPeriodo } from '../../../server/lib/nominaHoja.js'
 import { reglasLeyDeConfig } from '../../../server/lib/nominaReglasLey.js'
+import { formatHora12 } from '../../utils/timeUtils.js'
 import {
   MARGIN, C_DARK, C_GRAY, C_AMBER, C_EMERALD, C_RED,
   fmtBs, fmtUsd, drawPremiumHeader,
 } from '../../../compat/services/pdf/pdfShared.js'
+
+function fmtHorasCompacto(n) {
+  const v = Number(n || 0)
+  return Number.isInteger(v) ? String(v) : v.toFixed(1)
+}
+
+function detalleExtrasPdf(f) {
+  const total = Number(f.horasExtra || 0)
+  if (!(total > 0)) return null
+  const noc = Number(f.horasExtraNocturnas || 0)
+  if (!(noc > 0)) return `${total.toFixed(1)} h`
+  const norm = Math.max(0, Math.round((total - noc) * 100) / 100)
+  return norm > 0 ? `${fmtHorasCompacto(norm)}+${fmtHorasCompacto(noc)}h noc` : `${fmtHorasCompacto(noc)}h noc`
+}
 
 function fecha(f) {
   if (!f) return '—'
@@ -220,7 +235,7 @@ async function generarNominaResumenPDFImpl({
     montoConDetalle(cols[3], f.sueldoSemanal, null, C_DARK)
     const bonoIncompleto = topeBono > 0 && Number(f.bonoSemanal || 0) > 0 && Number(f.bonoSemanal) < topeBono - 0.005
     montoConDetalle(cols[4], f.bonoSemanal, bonoIncompleto ? `de ${fmtUsd(topeBono)}` : null, C_EMERALD)
-    montoConDetalle(cols[5], f.totalExtras, Number(f.horasExtra || 0) > 0 ? `${Number(f.horasExtra).toFixed(1)} h` : null, C_AMBER)
+    montoConDetalle(cols[5], f.totalExtras, detalleExtrasPdf(f), C_AMBER)
     montoConDetalle(cols[6], f.valorDescansoTrabajado, Number(f.diasDescansoTrabajados || 0) > 0 ? `${f.diasDescansoTrabajados} d` : null, C_DARK)
     montoConDetalle(cols[7], f.otrosPagos, null, C_EMERALD)
     montoConDetalle(cols[8], f.totalACobrar, null, C_DARK, true)
@@ -267,20 +282,27 @@ async function generarNominaResumenPDFImpl({
     doc.text(fmtBs(totalBs), cols[10].x + 1.5, y + 8.3)
   }
 
-  y += 15
+  y += 12
 
-  // ── Firmas ──────────────────────────────────────────────────────────────────
-  y = checkPage(doc, y, 24)
-  doc.setDrawColor(...C_GRAY)
-  doc.setLineWidth(0.3)
-  const firmaW = (contentW - 24) / 2
-  doc.line(MARGIN, y + 10, MARGIN + firmaW, y + 10)
-  doc.line(MARGIN + firmaW + 24, y + 10, MARGIN + contentW, y + 10)
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(6.5)
-  doc.setTextColor(...C_GRAY)
-  doc.text('Elaborado por', MARGIN, y + 14)
-  doc.text('Autorizado por', MARGIN + firmaW + 24, y + 14)
+  const filasConNocturna = filas.filter(f => Number(f.horasExtraNocturnas || 0) > 0)
+  if (filasConNocturna.length > 0) {
+    const reglas = reglasLeyDeConfig(config)
+    const corte = filasConNocturna.find(f => f.horaExtraNocturnaDesde)?.horaExtraNocturnaDesde
+      || hoja?.horaExtraNocturnaDesde
+      || reglas.horaExtraNocturnaDesde
+    const totalNocH = filasConNocturna.reduce((s, f) => s + Number(f.horasExtraNocturnas || 0), 0)
+    const totalNocUsd = filasConNocturna.reduce((s, f) => s + Number(f.montoExtraNocturna || 0), 0)
+    const tarifaNoc = totalNocH > 0 && totalNocUsd > 0
+      ? totalNocUsd / totalNocH
+      : (hoja?.montoHoraExtraNocturnaUsd ?? reglas.montoHoraExtraNocturnaUsd)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(5.5)
+    doc.setTextColor(...C_GRAY)
+    const textoNota = tarifaNoc > 0
+      ? `noc = horas extra desde las ${formatHora12(corte)} a ${fmtUsd(tarifaNoc)}/h`
+      : `noc = horas extra desde las ${formatHora12(corte)}`
+    doc.text(textoNota, MARGIN, y)
+  }
 
   drawFooter(doc, config)
 

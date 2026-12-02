@@ -113,6 +113,9 @@ export function armarHojaSemanal({ lineas = [], asistencias = [], diasPorEmplead
       sueldoSemanal: r2(semana - bono),
       bonoSemanal: bono,
       horasExtra: num(linea.horas_extra),
+      horasExtraNocturnas: num(linea.horas_extra_nocturnas),
+      montoExtraNocturna: r2(linea.monto_extra_nocturna_usd),
+      horaExtraNocturnaDesde: linea.hora_extra_nocturna_desde_snap || null,
       totalExtras,
       diasDescansoTrabajados,
       valorDescansoTrabajado,
@@ -131,6 +134,8 @@ export function armarHojaSemanal({ lineas = [], asistencias = [], diasPorEmplead
   const totales = {
     empleados: filas.length,
     horasExtra: sumar('horasExtra'),
+    horasExtraNocturnas: sumar('horasExtraNocturnas'),
+    montoExtraNocturna: sumar('montoExtraNocturna'),
     diasDescansoTrabajados: sumar('diasDescansoTrabajados'),
     diasVacaciones: sumar('diasVacaciones'),
     ...Object.fromEntries(['valorDiasTrabajados', 'valorDescansoPagado', 'sueldoSemanal', 'bonoSemanal', 'totalExtras', 'valorDescansoTrabajado', 'otrosPagos', 'totalACobrar', 'descuentos', 'neto']

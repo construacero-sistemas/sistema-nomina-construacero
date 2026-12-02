@@ -1,6 +1,6 @@
 // Reglas de la ley editables (migración 263): valores por defecto, lectura y validación.
 import { describe, it, expect } from 'vitest'
-import { REGLAS_LEY_DEFAULT, reglasLeyDeConfig, validarReglasLey } from '../nominaReglasLey.js'
+import { REGLAS_LEY_DEFAULT, dividirHorasExtraNocturna, reglasLeyDeConfig, validarReglasLey } from '../nominaReglasLey.js'
 import { calcularDescansoRemunerado } from '../nominaDescanso.js'
 import { calcularLineaNomina } from '../nominaUtils.js'
 
@@ -8,6 +8,7 @@ describe('reglasLeyDeConfig', () => {
   it('sin configuración usa la ley vigente (LOTTT 2012)', () => {
     expect(reglasLeyDeConfig(undefined)).toEqual({
       divisorMensual: 30, diasLaborablesDefault: [1, 2, 3, 4, 5], descansoRemunerado: true, faltasPierdeDescanso: 0, bonoSemanalUsd: 35,
+      horaExtraNocturnaDesde: '20:00', montoHoraExtraNocturnaUsd: 5,
     })
     expect(REGLAS_LEY_DEFAULT.divisorMensual).toBe(30)
   })
@@ -16,8 +17,12 @@ describe('reglasLeyDeConfig', () => {
     const r = reglasLeyDeConfig({
       nomina_divisor_mensual: 31, nomina_dias_laborables_default: [1, 2, 3, 4, 5, 6],
       nomina_descanso_remunerado: false, nomina_faltas_pierde_descanso: 0, nomina_bono_semanal_usd: '40.5',
+      nomina_hora_extra_nocturna_desde: '19:30', nomina_monto_hora_extra_nocturna_usd: '6.5',
     })
-    expect(r).toEqual({ divisorMensual: 31, diasLaborablesDefault: [1, 2, 3, 4, 5, 6], descansoRemunerado: false, faltasPierdeDescanso: 0, bonoSemanalUsd: 40.5 })
+    expect(r).toEqual({
+      divisorMensual: 31, diasLaborablesDefault: [1, 2, 3, 4, 5, 6], descansoRemunerado: false, faltasPierdeDescanso: 0, bonoSemanalUsd: 40.5,
+      horaExtraNocturnaDesde: '19:30', montoHoraExtraNocturnaUsd: 6.5,
+    })
   })
 
   it('un valor guardado inválido vuelve al de la ley en vez de romper el cálculo', () => {
@@ -106,5 +111,56 @@ describe('bono semanal editable', () => {
   })
   it('un bono guardado inválido vuelve a $35', () => {
     expect(reglasLeyDeConfig({ nomina_bono_semanal_usd: 'abc' }).bonoSemanalUsd).toBe(35)
+  })
+})
+
+// Regla del usuario (02/12/2026): hora extra nocturna editable (migración 272).
+describe('hora extra nocturna configurable', () => {
+  it('valida hora de corte y monto (null desactiva la tarifa nocturna)', () => {
+    expect(validarReglasLey({ nomina_hora_extra_nocturna_desde: '20:00', nomina_monto_hora_extra_nocturna_usd: '5,5' })).toEqual({
+      fields: { nomina_hora_extra_nocturna_desde: '20:00', nomina_monto_hora_extra_nocturna_usd: 5.5 },
+      error: null,
+    })
+    expect(validarReglasLey({ nomina_monto_hora_extra_nocturna_usd: null })).toEqual({
+      fields: { nomina_monto_hora_extra_nocturna_usd: null },
+      error: null,
+    })
+    expect(validarReglasLey({ nomina_hora_extra_nocturna_desde: '25:00' }).error).toMatch(/corte/i)
+    expect(validarReglasLey({ nomina_monto_hora_extra_nocturna_usd: 0 }).error).toMatch(/nocturna/i)
+    expect(reglasLeyDeConfig({ nomina_monto_hora_extra_nocturna_usd: null }).montoHoraExtraNocturnaUsd).toBeNull()
+  })
+
+  it('divide horas extras corridas antes y después de la hora de corte (incluye medianoche)', () => {
+    expect(dividirHorasExtraNocturna({ horaEntrada: '08:00', horaSalida: '19:30', horasExtra: 2.5, corteHHMM: '20:00' })).toEqual({ normales: 2.5, nocturnas: 0 })
+    expect(dividirHorasExtraNocturna({ horaEntrada: '08:00', horaSalida: '22:00', horasExtra: 5, corteHHMM: '20:00' })).toEqual({ normales: 3, nocturnas: 2 })
+    expect(dividirHorasExtraNocturna({ horaEntrada: '08:00', horaSalida: '01:00', horasExtra: 8, corteHHMM: '20:00' })).toEqual({ normales: 3, nocturnas: 5 })
+    expect(dividirHorasExtraNocturna({ horaEntrada: '12:00', horaSalida: '23:00', horasExtra: 2, corteHHMM: '20:00' })).toEqual({ normales: 0, nocturnas: 2 })
+    expect(dividirHorasExtraNocturna({ horaEntrada: '08:00', horaSalida: '21:00', horasExtra: 4, corteHHMM: '19:00' })).toEqual({ normales: 2, nocturnas: 2 })
+  })
+
+  it('calcularLineaNomina paga el tramo nocturno a $5 y el normal con la tarifa vigente', () => {
+    // Jornada 08:00-17:00 (8h), 5h extras → salida 22:00: 3h normales ($2.50/h) + 2h >8pm ($5/h) = $17.50
+    const r = calcularLineaNomina(
+      [{ fecha: '2026-12-01', hora_entrada: '08:00', hora_salida: '22:00', horas_normales: 8, horas_extra: 5, es_ausencia: false }],
+      { salario_dia_usd: 8, horas_jornada: 8 },
+      { nomina_monto_hora_extra_usd: 2.5, nomina_hora_extra_nocturna_desde: '20:00', nomina_monto_hora_extra_nocturna_usd: 5 },
+    )
+    expect(r.horas_extra).toBe(5)
+    expect(r.horas_extra_nocturnas).toBe(2)
+    expect(r.monto_extra_nocturna_usd).toBe(10)
+    expect(r.monto_extra_usd).toBe(17.5)
+    expect(r.hora_extra_nocturna_desde_snap).toBe('20:00')
+  })
+
+  it('calcularLineaNomina con tarifa nocturna desactivada (null) cobra todas al precio normal', () => {
+    const r = calcularLineaNomina(
+      [{ fecha: '2026-12-01', hora_entrada: '08:00', hora_salida: '22:00', horas_normales: 8, horas_extra: 5, es_ausencia: false }],
+      { salario_dia_usd: 8, horas_jornada: 8 },
+      { nomina_monto_hora_extra_usd: 2.5, nomina_hora_extra_nocturna_desde: '20:00', nomina_monto_hora_extra_nocturna_usd: null },
+    )
+    expect(r.horas_extra_nocturnas).toBe(0)
+    expect(r.monto_extra_nocturna_usd).toBe(0)
+    expect(r.monto_extra_usd).toBe(12.5)
+    expect(r.hora_extra_nocturna_desde_snap).toBeNull()
   })
 })

@@ -21,8 +21,8 @@ import {
 // Campos de un recibo (pantalla y PDF). Compartidos por el listado del período y
 // por los recibos de un trabajador.
 const SELECT_RECIBO = 'id,empleado_id,cargo_snap,salario_dia_usd_snap,horas_jornada_snap,' +
-    'dias_trabajados,horas_normales,horas_extra,dias_sabado,dias_feriado,dias_ausencia,dias_descanso,dias_vacaciones,' +
-    'monto_normal_usd,monto_extra_usd,monto_sabado_usd,monto_feriado_usd,bonos_usd,bono_semanal_usd,sueldo_semanal_usd,' +
+    'dias_trabajados,horas_normales,horas_extra,horas_extra_nocturnas,dias_sabado,dias_feriado,dias_ausencia,dias_descanso,dias_vacaciones,' +
+    'monto_normal_usd,monto_extra_usd,monto_extra_nocturna_usd,hora_extra_nocturna_desde_snap,monto_sabado_usd,monto_feriado_usd,bonos_usd,bono_semanal_usd,sueldo_semanal_usd,' +
     'deducciones_usd,comisiones_pos_usd,comisiones_despachos_ids,total_bruto_usd,total_neto_usd,nota_bonos,nota_deducciones,pagado,' +
     'pagado_en,pagado_por_nombre,referencia_pago,tasa_pago_usd_ves,total_pagado_bs,' +
     'empleado:clientes!empleado_id(id,nombre,rif)'
@@ -50,9 +50,12 @@ export async function handleGetLineas(request, env) {
   // 268: bono y sueldo semanal, 271: dias_vacaciones), se retira solo lo que falta y el listado sigue.
   let select = selectConDescuentos
   let response = await fetch(urlLineas(select), { headers })
-  for (let intento = 0; intento < 4 && response.status === 400; intento += 1) {
+  for (let intento = 0; intento < 5 && response.status === 400; intento += 1) {
     const detalle = await response.text().catch(() => '')
     if (detalle.includes('nomina_descuentos')) select = select.replace(/,descuentos:nomina_descuentos\([^)]*\)/, '')
+    else if (detalle.includes('horas_extra_nocturnas') || detalle.includes('monto_extra_nocturna_usd') || detalle.includes('hora_extra_nocturna_desde_snap')) {
+      select = select.replace(',horas_extra_nocturnas', '').replace(',monto_extra_nocturna_usd,hora_extra_nocturna_desde_snap', '')
+    }
     else if (detalle.includes('dias_descanso')) select = select.replace(',dias_descanso', '')
     else if (detalle.includes('dias_vacaciones')) select = select.replace(',dias_vacaciones', '')
     else if (detalle.includes('bono_semanal_usd') || detalle.includes('sueldo_semanal_usd')) select = select.replace(',bono_semanal_usd,sueldo_semanal_usd', '')
@@ -206,12 +209,15 @@ export async function handleGetRecibosEmpleado(request, env) {
   const urlRecibos = sel => `${env.SUPABASE_URL}/rest/v1/nomina_lineas?empleado_id=eq.${empleadoId}${nominaTenantFilter(operador.cuenta_id)}` +
     `&select=${sel}&order=periodo(desde).desc&limit=${porPagina + 1}&offset=${(pagina - 1) * porPagina}`
   let response = await fetch(urlRecibos(select), { headers })
-  if (response.status === 400) {
+  for (let intento = 0; intento < 3 && response.status === 400; intento += 1) {
     const detalle = await response.text().catch(() => '')
-    if (detalle.includes('dias_vacaciones')) {
-      select = select.replace(',dias_vacaciones', '')
-      response = await fetch(urlRecibos(select), { headers })
+    const antes = select
+    if (detalle.includes('horas_extra_nocturnas') || detalle.includes('monto_extra_nocturna_usd') || detalle.includes('hora_extra_nocturna_desde_snap')) {
+      select = select.replace(',horas_extra_nocturnas', '').replace(',monto_extra_nocturna_usd,hora_extra_nocturna_desde_snap', '')
     }
+    if (detalle.includes('dias_vacaciones')) select = select.replace(',dias_vacaciones', '')
+    if (select === antes) break
+    response = await fetch(urlRecibos(select), { headers })
   }
   if (!response.ok) return jsonError('No se pudieron leer los recibos del trabajador', 500, request)
   const filas = await response.json() ?? []

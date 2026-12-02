@@ -14,6 +14,7 @@ vi.mock('../../../hooks/useNomina', () => ({
   useRegistrarAsistencia: () => ({ mutateAsync: mocks.registrar, isPending: false }),
   useEliminarAsistencia: () => ({ mutateAsync: mocks.eliminar, isPending: false }),
   useHorarios: () => ({ data: mocks.horarios, isLoading: false }),
+  useConfigNomina: () => ({ data: {} }),
 }))
 
 const empleado = {

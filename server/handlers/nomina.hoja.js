@@ -13,8 +13,9 @@ import { armarHojaSemanal, semanasDelPeriodo } from '../lib/nominaHoja.js'
 import { fechasVacacionesEmpleado } from '../lib/nominaVacaciones.js'
 import { fetchConfigNomina, tenantGuard } from './nomina.shared.js'
 
-const CAMPOS_LINEA = 'id,empleado_id,salario_dia_usd_snap,dias_trabajados,dias_descanso,dias_vacaciones,bono_semanal_usd,horas_extra,' +
-  'monto_normal_usd,monto_extra_usd,monto_sabado_usd,monto_feriado_usd,bonos_usd,comisiones_pos_usd,' +
+const CAMPOS_LINEA = 'id,empleado_id,salario_dia_usd_snap,dias_trabajados,dias_descanso,dias_vacaciones,bono_semanal_usd,' +
+  'horas_extra,horas_extra_nocturnas,monto_normal_usd,monto_extra_usd,monto_extra_nocturna_usd,hora_extra_nocturna_desde_snap,' +
+  'monto_sabado_usd,monto_feriado_usd,bonos_usd,comisiones_pos_usd,' +
   'deducciones_usd,total_bruto_usd,total_neto_usd,pagado,tasa_pago_usd_ves,total_pagado_bs,' +
   'empleado:clientes!empleado_id(id,nombre)'
 const CAMPOS_ASISTENCIA = 'empleado_id,fecha,horas_normales,horas_extra,es_sabado,es_domingo,es_feriado,es_ausencia,' +
@@ -47,16 +48,21 @@ export async function handleGetHojaSemanal(request, env) {
     fetch(`${env.SUPABASE_URL}/rest/v1/nomina_vacaciones?anulada=eq.false&desde=lte.${periodo.hasta}&hasta=gte.${periodo.desde}${cuenta}&select=empleado_id,desde,hasta,anulada&limit=500`, { headers }),
   ])
   // Igual que el listado de recibos: si a la base le falta la migración 262
-  // (dias_descanso), 268 (bono guardado por recibo) o 271 (dias_vacaciones),
-  // se lee sin esa columna y la hoja sigue funcionando.
+  // (dias_descanso), 268 (bono guardado por recibo), 271 (dias_vacaciones) o
+  // 272 (hora extra nocturna), se lee sin esa columna y la hoja sigue funcionando.
   let lineasResponse = primeraLectura
-  if (lineasResponse.status === 400) {
+  let campos = CAMPOS_LINEA
+  for (let intento = 0; intento < 4 && lineasResponse.status === 400; intento += 1) {
     const detalle = await lineasResponse.text().catch(() => '')
-    let campos = CAMPOS_LINEA
+    const antes = campos
+    if (detalle.includes('horas_extra_nocturnas') || detalle.includes('monto_extra_nocturna_usd') || detalle.includes('hora_extra_nocturna_desde_snap')) {
+      campos = campos.replace(',horas_extra_nocturnas', '').replace(',monto_extra_nocturna_usd,hora_extra_nocturna_desde_snap', '')
+    }
     if (detalle.includes('bono_semanal_usd')) campos = campos.replace(',bono_semanal_usd', '')
     if (detalle.includes('dias_descanso')) campos = campos.replace(',dias_descanso', '')
     if (detalle.includes('dias_vacaciones')) campos = campos.replace(',dias_vacaciones', '')
-    if (campos !== CAMPOS_LINEA) lineasResponse = await fetch(urlLineas(campos), { headers })
+    if (campos === antes) break
+    lineasResponse = await fetch(urlLineas(campos), { headers })
   }
   if (!lineasResponse.ok) return jsonError('No se pudieron leer los recibos del período', 500, request)
   if (!asistenciaResponse.ok) return jsonError('No se pudo leer la asistencia del período', 500, request)
@@ -83,5 +89,13 @@ export async function handleGetHojaSemanal(request, env) {
   const { filas, totales } = armarHojaSemanal({
     lineas, asistencias, diasPorEmpleado, divisor: reglas.divisorMensual, bonoSemanal: reglas.bonoSemanalUsd, semanas,
   })
-  return json({ periodo, bonoSemanal: reglas.bonoSemanalUsd, semanas, filas, totales }, 200, request)
+  return json({
+    periodo,
+    bonoSemanal: reglas.bonoSemanalUsd,
+    horaExtraNocturnaDesde: reglas.horaExtraNocturnaDesde,
+    montoHoraExtraNocturnaUsd: reglas.montoHoraExtraNocturnaUsd,
+    semanas,
+    filas,
+    totales,
+  }, 200, request)
 }

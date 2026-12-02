@@ -18,6 +18,8 @@ import {
   normalizarHorasExtra,
   sumarHorasHHMM,
 } from '../../../server/lib/asistenciaExcepciones.js'
+import { dividirHorasExtraNocturna } from '../../../server/lib/nominaReglasLey.js'
+import useReglasLey from '../../hooks/useReglasLey.js'
 
 const TACTIL = { touchAction: 'manipulation' }
 
@@ -83,11 +85,20 @@ export default function AsistenciaModal({
   const fechaLabel = new Date(`${fecha}T12:00:00`).toLocaleDateString('es-VE', {
     weekday: 'long', day: '2-digit', month: 'long', year: 'numeric',
   })
+  const { horaExtraNocturnaDesde, montoHoraExtraNocturnaUsd } = useReglasLey()
   const cargando = registrar.isPending || eliminar.isPending
   const horasNum = normalizarHorasExtra(horasTexto)
   const salidaEstimada = horasNum && horasNum > 0
     ? sumarHorasHHMM(horarioBase.horaFin, horasNum)
     : horarioBase.horaFin
+  const repartoNocturno = montoHoraExtraNocturnaUsd > 0 && horasNum > 0
+    ? dividirHorasExtraNocturna({
+      horaEntrada: horarioBase.horaInicio,
+      horaSalida: salidaEstimada,
+      horasExtra: horasNum,
+      corteHHMM: horaExtraNocturnaDesde,
+    })
+    : { normales: horasNum || 0, nocturnas: 0 }
 
   async function guardar(e) {
     if (e) e.preventDefault()
@@ -290,11 +301,19 @@ export default function AsistenciaModal({
                 </label>
 
                 {horasNum !== null && (diaNoLaborable || horasNum >= HORAS_EXTRA_MIN) && (
-                  <p className="text-xs font-semibold text-amber-950 tabular-nums">
-                    {diaNoLaborable
-                      ? `Se marcará como trabajado: ${horarioBase.horasJornada} h${horasNum > 0 ? ` + ${horasNum} h extras` : ''}`
-                      : `Jornada: ${horarioBase.horasJornada} h normales + ${horasNum} h extras · salida est. ${formatHora12(salidaEstimada)}`}
-                  </p>
+                  <div className="space-y-0.5 text-xs font-semibold text-amber-950 tabular-nums">
+                    <p>
+                      {diaNoLaborable
+                        ? `Se marcará como trabajado: ${horarioBase.horasJornada} h${horasNum > 0 ? ` + ${horasNum} h extras` : ''}`
+                        : `Jornada: ${horarioBase.horasJornada} h normales + ${horasNum} h extras · salida est. ${formatHora12(salidaEstimada)}`}
+                    </p>
+                    {repartoNocturno.nocturnas > 0 && (
+                      <p className="text-[11px] font-bold text-indigo-900">
+                        {repartoNocturno.normales > 0 ? `${repartoNocturno.normales} h normal + ` : ''}
+                        {repartoNocturno.nocturnas} h desde {formatHora12(horaExtraNocturnaDesde)} (${montoHoraExtraNocturnaUsd}/h)
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
             ) : (

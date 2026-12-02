@@ -112,7 +112,8 @@ export async function handleAsegurarSemanaActual(request, env) {
 // Campos que produce el cálculo: si ninguno cambió, recalcular no aporta nada.
 const CAMPOS_CALCULADOS = [
   'cargo_snap', 'salario_dia_usd_snap', 'horas_jornada_snap', 'dias_trabajados', 'horas_normales', 'horas_extra',
-  'dias_sabado', 'dias_feriado', 'dias_ausencia', 'dias_descanso', 'dias_vacaciones', 'monto_normal_usd', 'monto_extra_usd',
+  'horas_extra_nocturnas', 'dias_sabado', 'dias_feriado', 'dias_ausencia', 'dias_descanso', 'dias_vacaciones',
+  'monto_normal_usd', 'monto_extra_usd', 'monto_extra_nocturna_usd', 'hora_extra_nocturna_desde_snap',
   'monto_sabado_usd', 'monto_feriado_usd', 'total_bruto_usd', 'total_neto_usd', 'bono_semanal_usd', 'sueldo_semanal_usd',
 ]
 
@@ -179,7 +180,15 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
   ])
   if (!configResponse.ok) return jsonError('Error al leer empleados', 500, request)
   if (!attendanceResponse.ok) return jsonError('Error al leer asistencia', 500, request)
-  if (!previousResponse.ok) return jsonError('Error al leer líneas existentes', 500, request)
+  let prevRes = previousResponse
+  if (soloSiCambio && prevRes.status === 400) {
+    const detallePrev = await prevRes.text().catch(() => '')
+    if (detallePrev.includes('horas_extra_nocturnas') || detallePrev.includes('monto_extra_nocturna_usd') || detallePrev.includes('hora_extra_nocturna_desde_snap')) {
+      const sinNoct = CAMPOS_CALCULADOS.filter(c => !['horas_extra_nocturnas', 'monto_extra_nocturna_usd', 'hora_extra_nocturna_desde_snap'].includes(c))
+      prevRes = await fetch(`${env.SUPABASE_URL}/rest/v1/nomina_lineas?periodo_id=eq.${periodoId}${account}&select=empleado_id,bonos_usd,deducciones_usd,nota_bonos,nota_deducciones,comisiones_pos_usd,comisiones_despachos_ids,pagado,${sinNoct.join(',')}`, { headers })
+    }
+  }
+  if (!prevRes.ok) return jsonError('Error al leer líneas existentes', 500, request)
   // Sin semana laboral o feriados no se puede saber qué descanso pagar: mejor no
   // calcular que liquidar sin el descanso que exige la ley.
   if (!horarios.ok) return jsonError('No se pudieron leer los días que trabaja cada persona', 500, request)
@@ -201,7 +210,7 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
   const reglas = reglasLeyDeConfig(payrollConfig)
   const employees = await configResponse.json()
   const attendance = await attendanceResponse.json()
-  const previous = await previousResponse.json()
+  const previous = await prevRes.json()
   if (!employees.length) return jsonError('No hay empleados activos con configuración de nómina', 400, request)
   const vacPorEmpleado = new Map()
   for (const config of employees) {
@@ -304,11 +313,14 @@ async function calcularPeriodo({ env, headers, operador, ip, request, periodoId,
     const upsert = filas => fetch(`${env.SUPABASE_URL}/rest/v1/nomina_lineas?on_conflict=periodo_id,empleado_id`, { method: 'POST', headers: svcHeaders(env, 'resolution=merge-duplicates,return=minimal'), body: JSON.stringify(filas) })
     let insertResponse = await upsert(toInsert)
     // Columnas informativas que una base atrasada puede no tener: 262 (dias_descanso),
-    // 268 (bono y sueldo semanal) y 271 (dias_vacaciones). El dinero ya va en los montos: se guarda sin ellas.
+    // 268 (bono y sueldo semanal), 271 (dias_vacaciones) y 272 (hora extra nocturna). El dinero ya va en los montos: se guarda sin ellas.
     let filas = toInsert
-    for (let intento = 0; intento < 3 && !insertResponse.ok; intento += 1) {
+    for (let intento = 0; intento < 4 && !insertResponse.ok; intento += 1) {
       const detalle = await insertResponse.text().catch(() => '')
-      if (detalle.includes('bono_semanal_usd') || detalle.includes('sueldo_semanal_usd')) {
+      if (detalle.includes('horas_extra_nocturnas') || detalle.includes('monto_extra_nocturna_usd') || detalle.includes('hora_extra_nocturna_desde_snap')) {
+        console.warn('[nomina] Falta la migración 272 (hora extra nocturna); se guarda sin el desglose nocturno')
+        filas = filas.map(({ horas_extra_nocturnas: _hn, monto_extra_nocturna_usd: _mn, hora_extra_nocturna_desde_snap: _cs, ...resto }) => resto)
+      } else if (detalle.includes('bono_semanal_usd') || detalle.includes('sueldo_semanal_usd')) {
         console.warn('[nomina] Falta la migración 268 (bono semanal); se guarda sin el reparto sueldo/bono')
         filas = filas.map(({ bono_semanal_usd: _b, sueldo_semanal_usd: _s, ...resto }) => resto)
       } else if (detalle.includes('dias_descanso')) {

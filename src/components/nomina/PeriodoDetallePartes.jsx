@@ -50,7 +50,7 @@ export function ReciboMovilCard({ linea, abierto, puedeGestionarNomina, puedePag
       </div>
 
       <dl className="mt-3 grid min-w-0 grid-cols-2 gap-x-3 gap-y-1.5 border-t border-slate-100 pt-2 text-xs">
-        <div className="flex justify-between gap-2"><dt className="text-slate-500">H. extra</dt><dd className="font-semibold text-slate-800">{Number(linea.horas_extra) > 0 ? `${Number(linea.horas_extra).toFixed(1)}h` : '—'}</dd></div>
+        <div className="flex justify-between gap-2"><dt className="text-slate-500">H. extra</dt><dd className="font-semibold text-slate-800">{Number(linea.horas_extra) > 0 ? `${Number(linea.horas_extra).toFixed(1)}h${Number(linea.horas_extra_nocturnas) > 0 ? ` (${Number(linea.horas_extra_nocturnas).toFixed(1)}h noc)` : ''}` : '—'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-slate-500">Recargos</dt><dd className="font-semibold text-slate-800">{recargos > 0 ? `$${fmt(recargos)}` : '—'}</dd></div>
         <div className="flex justify-between gap-2"><dt className="text-slate-500">Bonos</dt><dd className="font-semibold text-emerald-700">{Number(linea.bonos_usd) > 0 ? `+$${fmt(linea.bonos_usd)}` : '—'}</dd></div>
         {(VENDEDORES_EN_NOMINA || Number(linea.comisiones_pos_usd) > 0) && <div className="flex justify-between gap-2"><dt className="text-slate-500">Comis. POS</dt><dd className="font-semibold text-amber-800">{Number(linea.comisiones_pos_usd) > 0 ? `+$${fmt(linea.comisiones_pos_usd)}` : '—'}</dd></div>}

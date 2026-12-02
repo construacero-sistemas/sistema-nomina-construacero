@@ -267,13 +267,42 @@ function dibujarRecibo(doc, { periodo = {}, linea = {}, config = {}, tasa = null
   }
 
   if (Number(linea.horas_extra || 0) > 0) {
-    conceptos.push({
-      label: 'Horas Extraordinarias (Recargo según ley)',
-      cant: `${Number(linea.horas_extra).toFixed(1)} h`,
-      tarifa: `${fmtUsd(tarifaHora * 1.5)} / h`,
-      monto: Number(linea.monto_extra_usd || 0),
-      tipo: 'ingreso',
-    })
+    const totalHorasExtra = Number(linea.horas_extra || 0)
+    const horasNocturnas = Math.min(totalHorasExtra, Math.max(0, Number(linea.horas_extra_nocturnas || 0)))
+    const montoTotalExtra = Number(linea.monto_extra_usd || 0)
+    if (horasNocturnas > 0) {
+      const horasNormalesExtra = Math.max(0, Math.round((totalHorasExtra - horasNocturnas) * 100) / 100)
+      const montoNocturno = Number(linea.monto_extra_nocturna_usd || 0)
+      const montoNormalExtra = Math.max(0, Math.round((montoTotalExtra - montoNocturno) * 10000) / 10000)
+      const tarifaNormalExtra = horasNormalesExtra > 0 ? montoNormalExtra / horasNormalesExtra : tarifaHora * 1.5
+      const tarifaNocturna = montoNocturno / horasNocturnas
+      const corteTxt = formatHora12(linea.hora_extra_nocturna_desde_snap || config?.nomina_hora_extra_nocturna_desde || '20:00')
+      if (horasNormalesExtra > 0) {
+        conceptos.push({
+          label: 'Horas Extraordinarias',
+          cant: `${horasNormalesExtra.toFixed(1)} h`,
+          tarifa: `${fmtUsd(tarifaNormalExtra)} / h`,
+          monto: montoNormalExtra,
+          tipo: 'ingreso',
+        })
+      }
+      conceptos.push({
+        label: `Horas Extraordinarias Nocturnas (desde ${corteTxt})`,
+        cant: `${horasNocturnas.toFixed(1)} h`,
+        tarifa: `${fmtUsd(tarifaNocturna)} / h`,
+        monto: montoNocturno,
+        tipo: 'ingreso',
+      })
+    } else {
+      const tarifaEfectiva = montoTotalExtra > 0 ? montoTotalExtra / totalHorasExtra : tarifaHora * 1.5
+      conceptos.push({
+        label: 'Horas Extraordinarias (Recargo según ley)',
+        cant: `${totalHorasExtra.toFixed(1)} h`,
+        tarifa: `${fmtUsd(tarifaEfectiva)} / h`,
+        monto: montoTotalExtra,
+        tipo: 'ingreso',
+      })
+    }
   }
 
   if (Number(linea.dias_sabado || 0) > 0) {
