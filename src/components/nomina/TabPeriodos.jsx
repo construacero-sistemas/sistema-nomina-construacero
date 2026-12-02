@@ -1,48 +1,33 @@
 ﻿// src/components/nomina/TabPeriodos.jsx
-// Gestión visual y fluida de períodos de nómina, cálculo y cierre con tasa.
-// Regla: En Nómina la moneda principal es USD ($); la tasa en Bs se define únicamente al cerrar el período.
+// Vista directa de la semana en curso: muestra la Hoja Semanal embebida a todo lo
+// ancho (sin tarjetas intermedias ni modal extra). Si excepcionalmente hay más de un
+// período activo (modo manual o semana anterior sin cerrar), ofrece un selector rápido.
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { Plus, ClipboardList, Calculator, Lock, Unlock, Eye, DollarSign, Trash2, MoreVertical, AlertCircle } from 'lucide-react'
-import { useNominaPeriodos, useCalcularPeriodo, useEliminarPeriodo, useConfigNomina, useAsegurarSemanaActual } from '../../hooks/useNomina'
+import { Plus, ClipboardList, AlertCircle } from 'lucide-react'
+import { useNominaPeriodos, useEliminarPeriodo, useConfigNomina, useAsegurarSemanaActual } from '../../hooks/useNomina'
 import { semanaDeConfig, DIAS_SEMANA } from '../../../server/lib/nominaSemana.js'
 import Skeleton from '../../../compat/components/ui/Skeleton.jsx'
 import { fechaOperativaHoy } from '../../utils/fechaOperativa.js'
 import EmptyState from '../../../compat/components/ui/EmptyState.jsx'
-import KpiCard from '../../../compat/components/ui/KpiCard.jsx'
 import PeriodoFormModal from './PeriodoFormModal'
-import PeriodoDetalleModal from './PeriodoDetalleModal'
 import CerrarPeriodoModal from './CerrarPeriodoModal.jsx'
+import SemanaEnCursoPanel from './SemanaEnCursoPanel.jsx'
 import { Modal } from '../../../compat/components/ui/Modal.jsx'
 
-function fmt(n) {
-  return (Number(n) || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
-
-function fmtFecha(f) {
-  return new Date(`${f}T12:00:00`).toLocaleDateString('es-VE', { day: '2-digit', month: 'short' })
-}
-
-const ESTADO_STYLE = {
-  abierto: { label: 'Abierto', detail: 'Pendiente de cálculo', cls: 'bg-slate-100 text-slate-700 border-slate-200', dot: 'bg-slate-400' },
-  cerrado: { label: 'Cerrado · Sin marcar pagado', detail: 'Ciérralo para marcarlo pagado', cls: 'bg-amber-50 text-amber-800 border-amber-200', dot: 'bg-amber-500' },
-  pagado:  { label: 'Completado', detail: 'Pagado', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200', dot: 'bg-emerald-500' },
-}
-
-// La pestaña ya se renderiza solo para roles con `administrarNomina`, así que aquí no hace
-// falta un gate de lectura: cada ESCRITURA se gatea con la capacidad que exige su endpoint.
-export default function TabPeriodos({ puedeGestionarNomina = false, puedePagarNomina = false }) {
+export default function TabPeriodos({ puedeGestionarNomina = false }) {
   const { data: periodos = [], isLoading, isError, refetch } = useNominaPeriodos()
   const [modalNuevo, setModalNuevo] = useState(false)
-  const [detalle, setDetalle] = useState(null)
+  const [seleccionadoId, setSeleccionadoId] = useState(null)
   const [cerrando, setCerrando] = useState(null)
-  const [tarjetaEliminar, setTarjetaEliminar] = useState(null)
+  const [periodoEliminar, setPeriodoEliminar] = useState(null)
 
-  // Períodos automáticos (por defecto) o manuales: se elige en Configuración.
   const configNomina = useConfigNomina()
   const cfg = configNomina.data?.config || configNomina.data || {}
   const { modo, inicio } = semanaDeConfig(cfg)
   const automatico = modo === 'automatico'
+  const diaInicio = DIAS_SEMANA[inicio]
   const diaFin = DIAS_SEMANA[(inicio + 6) % 7]
+
   const asegurarSemana = useAsegurarSemanaActual()
   const asegurada = useRef(false)
   useEffect(() => {
@@ -53,81 +38,106 @@ export default function TabPeriodos({ puedeGestionarNomina = false, puedePagarNo
 
   const activos = useMemo(() => periodos.filter(p => p.estado !== 'pagado'), [periodos])
   const hoy = fechaOperativaHoy()
-  const listasParaCerrar = useMemo(() => activos.filter(p => p.estado !== 'pagado' && String(p.hasta) <= hoy), [activos, hoy])
-  const kpis = useMemo(() => ({
-    abiertos: activos.filter(p => p.estado === 'abierto').length,
-    cerrados: activos.filter(p => p.estado === 'cerrado').length,
-    totalNeto: activos.reduce((s, p) => s + (Number(p.total_neto_usd) || 0), 0),
-  }), [activos])
+
+  const periodoActivo = useMemo(() => {
+    if (!activos.length) return null
+    if (seleccionadoId) {
+      const encontrado = activos.find(p => p.id === seleccionadoId)
+      if (encontrado) return encontrado
+    }
+    return activos[0]
+  }, [activos, seleccionadoId])
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <KpiCard icon={Unlock} label="Períodos en curso" value={kpis.abiertos} color="green" />
-        <KpiCard icon={Lock} label="Calculados por pagar" value={kpis.cerrados} color="amber" />
-        <KpiCard icon={DollarSign} label="Monto Total a Pagar" value={`$${fmt(kpis.totalNeto)}`} color="indigo" />
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-slate-500 font-medium hidden sm:block">
-          {automatico
-            ? <>Automático: cada semana va de <strong>{DIAS_SEMANA[inicio]}</strong> a <strong>{diaFin}</strong> y se abre sola. Cámbialo en Configuración.</>
-            : 'Modo manual: crea cada período con sus fechas.'}
-        </p>
-        {puedeGestionarNomina && !automatico && (
-          <button type="button" onClick={() => setModalNuevo(true)} className="ml-auto flex items-center gap-2 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition-all shadow-md shadow-primary/20 hover:brightness-110 active:scale-95 bg-primary">
-            <Plus size={15} /><span>Crear Nuevo Período</span>
-          </button>
-        )}
-      </div>
-
-      {listasParaCerrar.length > 0 && (
-        <div role="status" className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-amber-950 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <AlertCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <p className="min-w-0 break-words text-xs font-semibold leading-relaxed">
-              {listasParaCerrar.length === 1
-                ? (String(listasParaCerrar[0].hasta) === hoy
-                  ? <>Hoy es el último día de <strong>{listasParaCerrar[0].nombre}</strong>. Revisa el resumen semanal y confirma la tasa para cerrarla.</>
-                  : <>La semana <strong>{listasParaCerrar[0].nombre}</strong> ya terminó y sigue abierta. Revísala y confirma la tasa para cerrarla.</>)
-                : <>{listasParaCerrar.length} semanas están listas para cerrar ({listasParaCerrar.map(t => t.nombre).join(', ')}).</>}
+      {(activos.length > 1 || (puedeGestionarNomina && !automatico)) && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          {activos.length > 1 ? (
+            <div role="tablist" aria-label="Períodos activos" className="flex flex-wrap items-center gap-1.5">
+              {activos.map(p => {
+                const seleccionado = periodoActivo?.id === p.id
+                const vencido = String(p.hasta) <= hoy
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={seleccionado}
+                    onClick={() => setSeleccionadoId(p.id)}
+                    style={{ touchAction: 'manipulation' }}
+                    className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-all ${
+                      seleccionado
+                        ? 'border-slate-900 bg-slate-900 text-white shadow-xs'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span
+                      className={`size-2 rounded-full ${vencido ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                      aria-hidden="true"
+                    />
+                    <span>{p.nombre}</span>
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <p className="text-xs font-medium text-slate-500">
+              Modo manual: crea cada período con sus fechas.
             </p>
-          </div>
-          {puedeGestionarNomina && (
+          )}
+
+          {puedeGestionarNomina && !automatico && (
             <button
               type="button"
-              onClick={() => setCerrando(listasParaCerrar[0])}
-              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-black text-white shadow-xs hover:bg-emerald-800"
+              onClick={() => setModalNuevo(true)}
+              style={{ touchAction: 'manipulation' }}
+              className="ml-auto inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-white shadow-md shadow-primary/20 transition-all hover:brightness-110 active:scale-95"
             >
-              <Lock size={14} aria-hidden="true" />
-              Revisar y cerrar
+              <Plus size={15} aria-hidden="true" />
+              <span>Crear Nuevo Período</span>
             </button>
           )}
         </div>
       )}
 
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">{Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-48 rounded-2xl" />)}</div>
+        <div className="space-y-3">
+          <Skeleton className="h-36 rounded-2xl" />
+          <Skeleton className="h-64 rounded-2xl" />
+        </div>
       ) : isError ? (
-        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 text-red-700 text-xs font-medium">
-          No se pudieron cargar los períodos. <button type="button" onClick={() => refetch()} className="underline font-bold">Reintentar</button>
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-red-700">
+          No se pudieron cargar los períodos.{' '}
+          <button type="button" onClick={() => refetch()} className="font-bold underline">Reintentar</button>
         </div>
-      ) : activos.length === 0 ? (
-        <EmptyState icon={ClipboardList} title="No hay períodos de nómina activos"
-          description={automatico ? (asegurarSemana.isPending ? 'Abriendo la semana en curso…' : 'La semana en curso se abre sola al entrar. Si ya la pagaste, la próxima se abrirá cuando empiece.') : 'Crea un período (ej. semanal o quincenal) para procesar la asistencia y liquidar salarios.'}
-          actionLabel={puedeGestionarNomina && !automatico ? 'Crear período ahora' : undefined} onAction={puedeGestionarNomina && !automatico ? () => setModalNuevo(true) : undefined} />
+      ) : !periodoActivo ? (
+        <EmptyState
+          icon={ClipboardList}
+          title="No hay períodos de nómina activos"
+          description={automatico
+            ? (asegurarSemana.isPending
+              ? 'Abriendo la semana en curso…'
+              : 'La semana en curso se abre sola al entrar. Si ya la pagaste, la próxima se abrirá cuando empiece.')
+            : 'Crea un período (ej. semanal o quincenal) para procesar la asistencia y liquidar salarios.'}
+          actionLabel={puedeGestionarNomina && !automatico ? 'Crear período ahora' : undefined}
+          onAction={puedeGestionarNomina && !automatico ? () => setModalNuevo(true) : undefined}
+        />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {activos.map(p => (
-            <PeriodoCard key={p.id} periodo={p} puedeGestionarNomina={puedeGestionarNomina} onVerDetalle={() => setDetalle(p)} onCerrar={() => setCerrando(p)} onEliminar={() => setTarjetaEliminar(p)} />
-          ))}
-        </div>
+        <SemanaEnCursoPanel
+          key={periodoActivo.id}
+          periodo={periodoActivo}
+          puedeGestionarNomina={puedeGestionarNomina}
+          automatico={automatico}
+          diaInicio={diaInicio}
+          diaFin={diaFin}
+          onCerrar={() => setCerrando(periodoActivo)}
+          onEliminar={() => setPeriodoEliminar(periodoActivo)}
+        />
       )}
 
       {modalNuevo && <PeriodoFormModal onClose={() => setModalNuevo(false)} />}
-      {detalle && <PeriodoDetalleModal periodo={detalle} puedeGestionarNomina={puedeGestionarNomina} onClose={() => setDetalle(null)} />}
-      {cerrando && <CerrarPeriodoModal periodo={cerrando} onClose={() => setCerrando(null)} onVerHoja={setDetalle} />}
-      {tarjetaEliminar && <ConfirmarEliminarPeriodo periodo={tarjetaEliminar} onCancel={() => setTarjetaEliminar(null)} />}
+      {cerrando && <CerrarPeriodoModal periodo={cerrando} onClose={() => setCerrando(null)} />}
+      {periodoEliminar && <ConfirmarEliminarPeriodo periodo={periodoEliminar} onCancel={() => setPeriodoEliminar(null)} />}
     </div>
   )
 }
@@ -139,152 +149,29 @@ function ConfirmarEliminarPeriodo({ periodo, onCancel }) {
       <div className="space-y-4">
         <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-900">
           <AlertCircle size={18} className="mt-0.5 shrink-0" />
-          <p className="text-sm">Se eliminará <strong>{periodo.nombre}</strong> junto con su planilla calculada. No se puede eliminar si ya tiene pagos registrados. Esta acción no se puede deshacer.</p>
+          <p className="text-sm">
+            Se eliminará <strong>{periodo.nombre}</strong> junto con su planilla calculada. No se puede eliminar si ya tiene pagos registrados. Esta acción no se puede deshacer.
+          </p>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" onClick={onCancel} disabled={eliminar.isPending} className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancelar</button>
-          <button type="button" onClick={() => eliminar.mutate(periodo.id, { onSuccess: onCancel })} disabled={eliminar.isPending} className="min-h-11 rounded-xl bg-rose-700 px-4 py-2 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-50">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={eliminar.isPending}
+            className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={() => eliminar.mutate(periodo.id, { onSuccess: onCancel })}
+            disabled={eliminar.isPending}
+            className="min-h-11 rounded-xl bg-rose-700 px-4 py-2 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-50"
+          >
             {eliminar.isPending ? 'Eliminando…' : 'Eliminar período'}
           </button>
         </div>
       </div>
     </Modal>
-  )
-}
-
-function PeriodoCard({ periodo, puedeGestionarNomina = false, onVerDetalle, onCerrar, onEliminar }) {
-  const calcular = useCalcularPeriodo()
-  const [menuAbierto, setMenuAbierto] = useState(false)
-  const [jornadasAbiertas, setJornadasAbiertas] = useState(null)
-
-  const mostrarJornadas = origen => error => {
-    const detalle = error?.payload?.jornadas_abiertas
-    if (!Array.isArray(detalle)) return
-    setJornadasAbiertas({ origen, total: Number(error.payload.total_jornadas_abiertas) || detalle.length, detalle })
-  }
-
-  function calcularPeriodo() {
-    calcular.mutate(periodo.id, { onError: mostrarJornadas('calcular') })
-  }
-
-  const estBase = ESTADO_STYLE[periodo.estado] ?? ESTADO_STYLE.abierto
-  const abierto = periodo.estado === 'abierto'
-  const tieneLineas = (periodo.total_empleados ?? 0) > 0
-  const hoy = fechaOperativaHoy()
-  const ultimoDia = periodo.estado !== 'pagado' && String(periodo.hasta) === hoy
-  const terminada = periodo.estado !== 'pagado' && String(periodo.hasta) < hoy
-  const listoParaCerrar = ultimoDia || terminada
-  const est = abierto
-    ? {
-        ...estBase,
-        detail: terminada
-          ? 'La semana terminó · ciérrala con su tasa de pago'
-          : ultimoDia
-            ? 'Último día del período · listo para revisar y cerrar'
-            : tieneLineas ? 'Calculado · se cierra al terminar la semana' : 'Se calcula automáticamente al abrir la hoja',
-      }
-    : estBase
-  const puedeCerrar = puedeGestionarNomina && (abierto || periodo.estado === 'cerrado')
-  const ocupado = calcular.isPending
-  const bruto = Number(periodo.total_bruto_usd) || 0
-  const deducciones = Number(periodo.total_deducciones_usd) || 0
-  const neto = Number(periodo.total_neto_usd) || 0
-  const tieneAccionesPrincipales = puedeCerrar
-
-  return (
-    <article className="flex min-w-0 flex-col overflow-visible rounded-2xl border border-slate-200/90 bg-white shadow-sm transition-shadow hover:shadow-md">
-      <div className="relative flex min-w-0 items-start gap-2.5 border-b border-slate-100 px-4 py-3.5">
-        <div className={`mt-1.5 size-2 shrink-0 rounded-full ${est.dot}`} aria-hidden="true" />
-        <div className="min-w-0 flex-1">
-          <h3 className="break-words text-sm font-black text-slate-800">{periodo.nombre}</h3>
-          <p className="mt-0.5 text-xs font-medium text-slate-500">
-            {fmtFecha(periodo.desde)} – {fmtFecha(periodo.hasta)} · <span className="capitalize font-semibold text-slate-700">{periodo.tipo}</span>
-          </p>
-          <p className="mt-1 text-[11px] font-semibold text-slate-500" role="status">{est.detail}</p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className={`max-w-[9.5rem] rounded-full border px-2.5 py-1 text-center text-[10px] font-bold leading-tight ${est.cls}`}>{est.label}</span>
-          {puedeGestionarNomina && (
-            <div className="relative">
-              <button type="button" aria-label={`Más acciones para ${periodo.nombre}`} aria-haspopup="menu" aria-expanded={menuAbierto} onClick={() => setMenuAbierto(value => !value)} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800" title="Más acciones">
-                <MoreVertical size={18} />
-              </button>
-              {menuAbierto && (
-                <>
-                  <button type="button" aria-label="Cerrar menú de acciones" className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuAbierto(false)} />
-                  <div role="menu" aria-label={`Acciones de ${periodo.nombre}`} className="absolute right-0 top-full z-20 mt-1 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                    <button type="button" role="menuitem" onClick={() => { setMenuAbierto(false); onEliminar() }} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-bold text-rose-700 hover:bg-rose-50">
-                      <Trash2 size={15} /> Eliminar período
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 bg-slate-50/60 p-3 sm:grid-cols-4">
-        <Metric label="Personal" value={periodo.total_empleados ?? 0} />
-        <Metric label="Bruto" value={`$${fmt(bruto)}`} />
-        <Metric label="Deducciones" value={`$${fmt(deducciones)}`} />
-        <div className="col-span-2 flex min-w-0 items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/[0.04] p-2.5 sm:col-span-1 sm:block sm:p-2">
-          <div className="min-w-0">
-            <span className="block text-[10px] font-bold text-primary/75">Neto a pagar · USD</span>
-            <span className="block truncate text-base font-black tabular-nums text-primary">${fmt(neto)}</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 border-t border-slate-100 bg-white p-3">
-        <button type="button" onClick={onVerDetalle} className={`inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-colors ${!tieneLineas ? 'border border-primary/25 bg-primary/5 text-primary hover:bg-primary/10' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'} ${tieneAccionesPrincipales ? '' : 'col-span-2'}`}>
-          <Eye size={14} /><span>Ver hoja semanal</span>
-        </button>
-
-        {puedeGestionarNomina && abierto && (
-          <button type="button" onClick={calcularPeriodo} disabled={ocupado} className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-50 active:scale-95">
-            <Calculator size={14} /><span>{calcular.isPending ? 'Calculando…' : tieneLineas ? 'Recalcular' : 'Calcular'}</span>
-          </button>
-        )}
-
-        {puedeCerrar && (
-          <button type="button" onClick={onCerrar} disabled={ocupado} className={`col-span-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors disabled:opacity-50 active:scale-95 ${listoParaCerrar ? 'bg-emerald-700 text-white shadow-sm hover:bg-emerald-800' : 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'}`}>
-            <Lock size={13} /><span>{listoParaCerrar ? 'Revisar y cerrar período' : 'Cerrar período'}</span>
-          </button>
-        )}
-      </div>
-
-      {jornadasAbiertas && (
-        <Modal isOpen onClose={() => setJornadasAbiertas(null)} title="Jornadas sin hora de salida" className="max-w-md" busy={calcular.isPending}>
-          <div className="space-y-3">
-            <p className="text-sm font-medium text-slate-700">
-              {jornadasAbiertas.total === 1 ? '1 registro histórico tiene entrada y no tiene salida.' : `${jornadasAbiertas.total} registros históricos tienen entrada y no tienen salida.`}
-            </p>
-            <ul className="max-h-56 space-y-1.5 overflow-y-auto custom-scrollbar">
-              {jornadasAbiertas.detalle.map(jornada => (
-                <li key={`${jornada.empleado_id}|${jornada.fecha}`} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
-                  <span className="min-w-0 truncate text-xs font-bold text-slate-700">{jornada.empleado_nombre || 'Empleado'}</span>
-                  <span className="shrink-0 font-mono text-[11px] text-slate-500">{fmtFecha(jornada.fecha)}{jornada.hora_entrada ? ` · ${String(jornada.hora_entrada).slice(0, 5)}` : ''}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setJornadasAbiertas(null)} disabled={ocupado} className="min-h-11 rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancelar</button>
-              <button type="button" onClick={() => { calcular.mutate({ periodoId: periodo.id, confirmarJornadasAbiertas: true }); setJornadasAbiertas(null) }} disabled={ocupado} className="min-h-11 rounded-xl bg-amber-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50">Calcular sin pagarlas</button>
-            </div>
-          </div>
-        </Modal>
-      )}
-    </article>
-  )
-}
-
-function Metric({ label, value }) {
-  return (
-    <div className="flex min-h-[3.4rem] min-w-0 flex-col justify-center rounded-xl border border-slate-100 bg-white p-2.5 sm:p-2">
-      <span className="block text-[10px] font-bold text-slate-500">{label}</span>
-      <span className="block truncate text-sm font-black tabular-nums text-slate-800">{value}</span>
-    </div>
   )
 }

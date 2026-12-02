@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // src/components/nomina/__tests__/TabPeriodos.test.jsx
-// Escrituras de cada período usan su propia capacidad; pagar y gestionar siguen separados.
-import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+// Workspace directo de la semana en curso: hoja semanal embebida, 1 solo CTA de
+// cierre, Recalcular/Eliminar en menú secundario y selector rápido si hay >1 activo.
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
 import TabPeriodos from '../TabPeriodos.jsx'
 
 const periodos = [
@@ -12,15 +13,30 @@ const periodos = [
 ]
 const mockEliminar = vi.fn()
 const mockAsegurar = vi.fn()
+const mockCalcular = vi.fn()
 let configActual = { nomina_periodo_modo: 'automatico', nomina_semana_inicio: 4 }
 
 vi.mock('../../../hooks/useNomina', () => ({
   useNominaPeriodos: () => ({ data: periodos, isLoading: false, isError: false, refetch: vi.fn() }),
-  useCalcularPeriodo: () => ({ mutate: vi.fn(), isPending: false }),
+  useNominaLineas: () => ({ data: [], isLoading: false, isError: false, refetch: vi.fn() }),
+  useTasasPeriodo: () => ({ data: [], isLoading: false }),
+  useCalcularPeriodo: () => ({ mutate: mockCalcular, isPending: false }),
   useCerrarPeriodo: () => ({ mutate: vi.fn(), isPending: false }),
   useEliminarPeriodo: () => ({ mutate: mockEliminar, isPending: false }),
   useConfigNomina: () => ({ data: configActual, isSuccess: true, isLoading: false }),
   useAsegurarSemanaActual: () => ({ mutate: mockAsegurar, isPending: false }),
+}))
+
+vi.mock('../../../hooks/useHojaSemanal.js', () => ({
+  default: () => ({ data: { filas: [], totales: {} }, isLoading: false, isError: false, refetch: vi.fn() }),
+}))
+
+vi.mock('../../../hooks/useAutoCalculoPeriodo.js', () => ({
+  default: () => ({ estado: 'al-dia', jornadas: 0 }),
+}))
+
+vi.mock('../../../../compat/hooks/useConfigNegocio.js', () => ({
+  useConfigNegocio: () => ({ data: {} }),
 }))
 
 vi.mock('../../../hooks/useMonedaNomina.js', () => ({
@@ -29,9 +45,12 @@ vi.mock('../../../hooks/useMonedaNomina.js', () => ({
   formatUsd: value => `$${value}`,
 }))
 
-vi.mock('../RateSelector.jsx', () => ({ default: () => <div data-testid="rate-selector" /> }))
+vi.mock('../HojaSemanal.jsx', () => ({
+  default: ({ periodo }) => <div data-testid="hoja-semanal">Hoja de {periodo.nombre}</div>,
+}))
 vi.mock('../PeriodoFormModal', () => ({ default: () => <div role="dialog" aria-label="Nuevo período" /> }))
-vi.mock('../PeriodoDetalleModal', () => ({ default: () => <div role="dialog" aria-label="Detalle del período" /> }))
+vi.mock('../LiquidacionModal', () => ({ default: () => <div role="dialog" aria-label="Ajustar recibo" /> }))
+vi.mock('../ImportarComisionesPosModal.jsx', () => ({ default: () => <div role="dialog" aria-label="Importar comisiones" /> }))
 vi.mock('../CerrarPeriodoModal.jsx', () => ({
   default: ({ periodo, onClose }) => (
     <div role="dialog" aria-label={`Cerrar ${periodo.nombre}`}>
@@ -40,7 +59,7 @@ vi.mock('../CerrarPeriodoModal.jsx', () => ({
     </div>
   ),
 }))
-vi.mock('../../../compat/components/ui/Modal.jsx', () => ({
+vi.mock('../../../../compat/components/ui/Modal.jsx', () => ({
   Modal: ({ isOpen, title, children }) => isOpen ? <div role="dialog" aria-label={title}>{children}</div> : null,
 }))
 
@@ -48,76 +67,61 @@ function renderTab(props = {}) {
   return render(<TabPeriodos {...props} />)
 }
 
-describe('TabPeriodos — tarjetas de período y permisos', () => {
-  // Cierre simplificado: sin recibos aparte, muestra Ver hoja semanal y abre CerrarPeriodoModal con tasa.
-  it('muestra importe neto, deducciones y abre el modal de cierre con tasa al pulsar Revisar y cerrar período', () => {
-    renderTab({ puedeGestionarNomina: true, puedePagarNomina: true })
+beforeEach(() => {
+  vi.clearAllMocks()
+  configActual = { nomina_periodo_modo: 'automatico', nomina_semana_inicio: 4 }
+})
 
-    expect(screen.getAllByText('Neto a pagar · USD')).toHaveLength(3)
-    expect(screen.getAllByText('Deducciones')).toHaveLength(3)
-    expect(screen.queryByTestId('rate-selector')).toBeNull()
-    expect(screen.queryByText(/^Tasa:$/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Calcular' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Recalcular' })).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Revisar y cerrar período' })).toHaveLength(3)
-    expect(screen.queryByRole('button', { name: 'Pagar recibos' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Cerrar para pago' })).not.toBeInTheDocument()
+describe('TabPeriodos — workspace directo de la semana en curso', () => {
+  it('muestra la hoja semanal embebida, 4 métricas y abre el cierre al pulsar Revisar y cerrar', () => {
+    renderTab({ puedeGestionarNomina: true })
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Revisar y cerrar período' })[1])
+    expect(screen.getByTestId('hoja-semanal')).toHaveTextContent('Hoja de Semana 37')
+    expect(screen.getByText('Personal')).toBeInTheDocument()
+    expect(screen.getByText('Total a cobrar')).toBeInTheDocument()
+    expect(screen.getByText('Descuentos')).toBeInTheDocument()
+    expect(screen.getByText('Neto a pagar')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Revisar y cerrar' })).toBeInTheDocument()
+    // Ya no hay botón protagonista de Recalcular ni botón de abrir modal intermedio
+    expect(screen.queryByRole('button', { name: /^Recalcular$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Ver hoja semanal/i })).not.toBeInTheDocument()
+
+    // Cambiar de período activo en el selector de pills
+    fireEvent.click(screen.getByRole('tab', { name: 'Semana 36' }))
+    expect(screen.getByTestId('hoja-semanal')).toHaveTextContent('Hoja de Semana 36')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar y cerrar' }))
     expect(screen.getByRole('dialog', { name: 'Cerrar Semana 36' })).toBeInTheDocument()
-    expect(screen.queryByText(/≈ Bs/)).toBeNull()
   })
 
-  it('avisa las semanas listas para cerrar cuando ya llegaron al último día o terminaron', () => {
-    renderTab({ puedeGestionarNomina: true })
-    expect(screen.getByText(/semanas están listas para cerrar/)).toBeInTheDocument()
-    expect(screen.getAllByText('La semana terminó · ciérrala con su tasa de pago')).toHaveLength(2)
-  })
-
-  it('oculta las acciones de escritura sin su capacidad correspondiente', () => {
-    renderTab()
+  it('oculta las acciones de escritura sin capacidad de gestionar nómina', () => {
+    renderTab({ puedeGestionarNomina: false })
+    expect(screen.getByTestId('hoja-semanal')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Crear Nuevo Período/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Calcular$/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Cerrar período|Revisar y cerrar período/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Pagar recibos/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Más acciones para/i })).not.toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /Ver hoja semanal/i })).toHaveLength(3)
-  })
-
-  it('cerrar (y marcar pagado) requiere gestionar la nómina; pagar por sí solo no basta', () => {
-    const view = renderTab({ puedeGestionarNomina: true })
-    expect(screen.getByRole('button', { name: 'Calcular' })).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /Revisar y cerrar período|Cerrar período/ }).length).toBeGreaterThan(0)
-    view.unmount()
-
-    renderTab({ puedePagarNomina: true })
-    expect(screen.queryByRole('button', { name: /Cerrar período|Revisar y cerrar período|Pagar recibos/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Recalcular' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Revisar y cerrar/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Más acciones para/i })).not.toBeInTheDocument()
   })
 
-  it('pone eliminar en un menú secundario y pide confirmación antes de mutar', () => {
-    mockEliminar.mockClear()
+  it('coloca Recalcular ahora y Eliminar período en el menú secundario con confirmación', () => {
     renderTab({ puedeGestionarNomina: true })
 
-    expect(screen.queryByRole('button', { name: 'Eliminar período' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Semana 36' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones para Semana 36' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Recalcular ahora' }))
+    expect(mockCalcular).toHaveBeenCalledWith('p-abierto', expect.any(Object))
+
     fireEvent.click(screen.getByRole('button', { name: 'Más acciones para Semana 36' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Eliminar período' }))
 
     expect(screen.getByRole('dialog', { name: 'Eliminar período de nómina' })).toBeInTheDocument()
     expect(screen.getByText(/Esta acción no se puede deshacer/)).toBeInTheDocument()
     expect(mockEliminar).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
-    expect(mockEliminar).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Más acciones para Semana 36' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Eliminar período' }))
     fireEvent.click(screen.getByRole('button', { name: 'Eliminar período' }))
     expect(mockEliminar).toHaveBeenCalledWith('p-abierto', expect.objectContaining({ onSuccess: expect.any(Function) }))
   })
 
   it('en modo automático abre sola la semana (jueves → miércoles) y oculta «Crear Nuevo Período»', () => {
-    mockAsegurar.mockClear()
     configActual = { nomina_periodo_modo: 'automatico', nomina_semana_inicio: 4 }
     renderTab({ puedeGestionarNomina: true })
     expect(mockAsegurar).toHaveBeenCalledTimes(1)
@@ -127,11 +131,9 @@ describe('TabPeriodos — tarjetas de período y permisos', () => {
   })
 
   it('en modo manual no crea nada solo y ofrece «Crear Nuevo Período»', () => {
-    mockAsegurar.mockClear()
     configActual = { nomina_periodo_modo: 'manual', nomina_semana_inicio: 4 }
     renderTab({ puedeGestionarNomina: true })
     expect(mockAsegurar).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: /Crear Nuevo Período/i })).toBeInTheDocument()
-    configActual = { nomina_periodo_modo: 'automatico', nomina_semana_inicio: 4 }
   })
 })
