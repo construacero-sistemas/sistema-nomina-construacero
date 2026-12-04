@@ -41,7 +41,10 @@ export function FinanzasFiltrosSeccion({
   setTipo,
   categoria,
   setCategoria,
+  subcategoria = '',
+  setSubcategoria,
   opcionesCategoriaFiltro = [],
+  opcionesSubcategoriaFiltro = [],
   setCategoriasOpen,
   moneda,
   setMoneda,
@@ -135,6 +138,16 @@ export function FinanzasFiltrosSeccion({
             </button>
           </div>
         </FilterField>
+        {categoria && opcionesSubcategoriaFiltro.length > 0 && setSubcategoria && (
+          <FilterField label="Subcategoría" className="col-span-2 sm:col-span-1 lg:col-span-1">
+            <Choice
+              value={subcategoria}
+              onChange={setSubcategoria}
+              placeholder="Todas"
+              options={opcionesSubcategoriaFiltro}
+            />
+          </FilterField>
+        )}
         <div className="col-span-2 sm:col-span-1 lg:col-span-1 flex items-end gap-2">
           <button
             type="button"

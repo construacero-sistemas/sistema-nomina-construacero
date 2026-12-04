@@ -56,6 +56,7 @@ function installTablaEnMemoria() {
         return [{ ...fila }]
       },
     },
+    { match: '/finanzas_subcategorias', method: 'GET', respond: [] },
     { match: '/finanzas_movimientos', method: 'GET', respond: [] },
   ])
   return filas

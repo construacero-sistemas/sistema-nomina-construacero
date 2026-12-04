@@ -16,9 +16,27 @@ export const DEFAULT_CATEGORIES = [
   { nombre: 'Proveedores', tipo: 'egreso' },
   { nombre: 'Servicios públicos', tipo: 'egreso' },
   { nombre: 'Transporte', tipo: 'egreso' },
+  { nombre: 'Operación y Local', tipo: 'egreso' },
   { nombre: 'Impuestos', tipo: 'egreso' },
+  { nombre: 'Financieros', tipo: 'egreso' },
+  { nombre: 'Retiros / Socios', tipo: 'egreso' },
   { nombre: 'Otros gastos', tipo: 'egreso' },
 ]
+
+export const DEFAULT_SUBCATEGORIES = {
+  transporte: ['Combustible', 'Reparaciones y Repuestos', 'Comisiones Choferes', 'Peajes y Viáticos', 'Fletes Externos'],
+  proveedores: ['Compra de Acero / Material', 'Ferretería / Insumos', 'Flete de Compra'],
+  'nómina': ['Sueldos y Salarios', 'Bonos / Incentivos', 'Adelantos / Préstamos', 'Vacaciones / Liquidaciones', 'Comida / Beneficios'],
+  'operación y local': ['Alquiler', 'Mantenimiento de Galpón', 'Papelería y Oficina'],
+  'servicios públicos': ['Electricidad', 'Agua', 'Internet / Telefonía'],
+  impuestos: ['IVA / ISLR', 'Alcaldía / Patente', 'Contabilidad y Trámites'],
+  financieros: ['Comisiones Bancarias', 'Comisiones P2P / Binance', 'Diferencial Cambiario'],
+  'retiros / socios': ['Retiro de Socios', 'Préstamo a Socios'],
+  'otros gastos': ['Gastos Varios'],
+  ventas: ['Venta Contado', 'Cobro de Crédito', 'Venta de Chatarra / Sobrantes'],
+  servicios: ['Fletes Cobrados', 'Corte / Doblado / Servicios'],
+  'otros ingresos': ['Aporte de Socios', 'Reembolsos', 'Devoluciones'],
+}
 
 export function roundMoney(value) {
   return Math.round(Number(value) * 1_000_000) / 1_000_000
@@ -74,6 +92,8 @@ export function normalizeMovement(input = {}) {
   const tipo = String(input.tipo || '').trim().toLowerCase()
   const moneda = String(input.moneda || '').trim().toUpperCase()
   const categoria = capitalizarPalabras(input.categoria)
+  const subcategoriaRaw = input.subcategoria == null ? '' : String(input.subcategoria).trim()
+  const subcategoria = subcategoriaRaw ? capitalizarPalabras(subcategoriaRaw) : null
   const concepto = capitalizarTexto(input.concepto)
   const monto = Number(input.monto)
   const tasaVes = moneda === 'VES' ? 1 : Number(input.tasaVes ?? input.tasa_ves)
@@ -99,6 +119,7 @@ export function normalizeMovement(input = {}) {
   if (!MOVEMENT_TYPES.has(tipo)) throw new RangeError('tipo debe ser ingreso o egreso')
   if (!CURRENCIES.has(moneda)) throw new RangeError('moneda financiera inválida')
   if (!categoria || categoria.length > 80) throw new RangeError('categoría obligatoria o demasiado larga')
+  if (subcategoria && subcategoria.length > 80) throw new RangeError('subcategoría demasiado larga')
   // El motivo/concepto es obligatorio y debe ser descriptivo: sin él no se puede
   // saber al final de mes de dónde provienen los ingresos y los egresos.
   if (!concepto || concepto.length < 3 || concepto.length > 180) {
@@ -130,6 +151,7 @@ export function normalizeMovement(input = {}) {
     tipo,
     moneda,
     categoria,
+    subcategoria,
     concepto,
     fecha,
     monto: roundMoney(monto),
@@ -195,12 +217,14 @@ export function normalizeReportQuery(url) {
   const tipo = url.searchParams.get('tipo') || null
   const moneda = url.searchParams.get('moneda')?.toUpperCase() || null
   const categoria = url.searchParams.get('categoria') || null
+  const subcategoria = url.searchParams.get('subcategoria') || null
   const limit = clampInteger(url.searchParams.get('limit'), 50, 1, 100)
   const offset = clampInteger(url.searchParams.get('offset'), 0, 0, 100000)
   if (tipo && !MOVEMENT_TYPES.has(tipo)) throw new RangeError('tipo de filtro inválido')
   if (moneda && !CURRENCIES.has(moneda)) throw new RangeError('moneda de filtro inválida')
   if (categoria && categoria.length > 80) throw new RangeError('categoría de filtro inválida')
-  return { desde, hasta, tipo, moneda, categoria, limit, offset }
+  if (subcategoria && subcategoria.length > 80) throw new RangeError('subcategoría de filtro inválida')
+  return { desde, hasta, tipo, moneda, categoria, subcategoria, limit, offset }
 }
 
 function clampInteger(value, fallback, min, max) {
@@ -248,6 +272,7 @@ export function summarizeRows(rows = []) {
       total_usdt_puro: 0,
       total_ves_puro: 0,
       movimientos: 0,
+      _subMap: new Map(),
     }
     item.total_ves = roundMoney(item.total_ves + totalVes)
     item.total_usd = roundMoney(item.total_usd + totalUsd)
@@ -255,6 +280,25 @@ export function summarizeRows(rows = []) {
     item.total_usdt_puro = roundMoney(item.total_usdt_puro + totalUsdtPuro)
     item.total_ves_puro = roundMoney(item.total_ves_puro + totalVesPuro)
     item.movimientos += Number(row.movimientos) || 0
+    if (Object.prototype.hasOwnProperty.call(row, 'subcategoria')) {
+      const subName = row.subcategoria || 'Sin subcategoría'
+      const sub = item._subMap.get(subName) || {
+        subcategoria: subName,
+        total_ves: 0,
+        total_usd: 0,
+        total_usd_puro: 0,
+        total_usdt_puro: 0,
+        total_ves_puro: 0,
+        movimientos: 0,
+      }
+      sub.total_ves = roundMoney(sub.total_ves + totalVes)
+      sub.total_usd = roundMoney(sub.total_usd + totalUsd)
+      sub.total_usd_puro = roundMoney(sub.total_usd_puro + totalUsdPuro)
+      sub.total_usdt_puro = roundMoney(sub.total_usdt_puro + totalUsdtPuro)
+      sub.total_ves_puro = roundMoney(sub.total_ves_puro + totalVesPuro)
+      sub.movimientos += Number(row.movimientos) || 0
+      item._subMap.set(subName, sub)
+    }
     categories.set(key, item)
     summary.movimientos += Number(row.movimientos) || 0
     summary.movimientos_sin_usd += Number(row.movimientos_sin_usd) || 0
@@ -278,7 +322,14 @@ export function summarizeRows(rows = []) {
   summary.balance_usd_puro = roundMoney(summary.ingresos_usd_puro - summary.egresos_usd_puro)
   summary.balance_usdt_puro = roundMoney(summary.ingresos_usdt_puro - summary.egresos_usdt_puro)
   summary.balance_ves_puro = roundMoney(summary.ingresos_ves_puro - summary.egresos_ves_puro)
-  summary.categorias = [...categories.values()].sort((a, b) => b.total_usd - a.total_usd)
+  summary.categorias = [...categories.values()]
+    .map(({ _subMap, ...rest }) => ({
+      ...rest,
+      ...(_subMap.size > 0
+        ? { subcategorias: [..._subMap.values()].sort((a, b) => b.total_usd - a.total_usd) }
+        : {}),
+    }))
+    .sort((a, b) => b.total_usd - a.total_usd)
   return summary
 }
 
@@ -290,6 +341,7 @@ export function movementResponse(row) {
     fecha: row.fecha,
     tipo: row.tipo,
     categoria: row.categoria,
+    subcategoria: row.subcategoria ?? null,
     concepto: row.concepto,
     monto: Number(row.monto),
     moneda: row.moneda,

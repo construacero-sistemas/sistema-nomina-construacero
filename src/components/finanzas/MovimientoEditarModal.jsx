@@ -15,6 +15,7 @@ export default function MovimientoEditarModal({
   pending = false,
 }) {
   const [categoria, setCategoria] = useState(movimiento?.categoria || '')
+  const [subcategoria, setSubcategoria] = useState(movimiento?.subcategoria || '')
   const [concepto, setConcepto] = useState(movimiento?.concepto || '')
   const [referencia, setReferencia] = useState(movimiento?.referencia || '')
 
@@ -27,6 +28,16 @@ export default function MovimientoEditarModal({
     return list
   }, [categorias, categoria])
 
+  const opcionesSubcategoria = useMemo(() => {
+    const catObj = categorias.find(c => (typeof c === 'string' ? c : c.nombre) === categoria)
+    const list = (catObj && typeof catObj !== 'string' && Array.isArray(catObj.subcategorias) ? catObj.subcategorias : [])
+      .map(s => ({ value: s.nombre, label: s.nombre }))
+    if (subcategoria && !list.some(o => o.value === subcategoria)) {
+      list.unshift({ value: subcategoria, label: subcategoria })
+    }
+    return [{ value: '', label: 'Sin subcategoría' }, ...list]
+  }, [categorias, categoria, subcategoria])
+
   if (!open || !movimiento) return null
 
   const handleSubmit = async (e) => {
@@ -35,6 +46,7 @@ export default function MovimientoEditarModal({
     await onGuardar?.({
       id: movimiento.id,
       categoria: categoria.trim(),
+      subcategoria: subcategoria.trim() || null,
       concepto: concepto.trim(),
       referencia: referencia.trim() || undefined,
     })
@@ -94,8 +106,22 @@ export default function MovimientoEditarModal({
           </label>
           <CustomSelect
             value={categoria}
-            onChange={setCategoria}
+            onChange={v => { setCategoria(v); setSubcategoria('') }}
             options={opcionesCategoria}
+            disabled={pending}
+            className="w-full min-h-11"
+          />
+        </div>
+
+        {/* Subcategoría */}
+        <div>
+          <label className="block text-xs font-bold text-slate-700 mb-1">
+            Subcategoría
+          </label>
+          <CustomSelect
+            value={subcategoria}
+            onChange={setSubcategoria}
+            options={opcionesSubcategoria}
             disabled={pending}
             className="w-full min-h-11"
           />

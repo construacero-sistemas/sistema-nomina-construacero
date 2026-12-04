@@ -37,9 +37,14 @@ function agregarMovimientos(rows, cuentas) {
     porMoneda[movimiento.moneda] = moneda
 
     const claveCategoria = `${movimiento.tipo}:${movimiento.categoria || 'Sin categoría'}`
-    const categoria = porCategoria.get(claveCategoria) || { tipo: movimiento.tipo, categoria: movimiento.categoria || 'Sin categoría', usd: 0, movimientos: [] }
+    const categoria = porCategoria.get(claveCategoria) || { tipo: movimiento.tipo, categoria: movimiento.categoria || 'Sin categoría', usd: 0, movimientos: [], subMap: new Map() }
     categoria.usd += totalUsd
     categoria.movimientos.push(movimiento)
+    const subNombre = movimiento.subcategoria || 'Sin subcategoría'
+    const sub = categoria.subMap.get(subNombre) || { subcategoria: subNombre, usd: 0, cantidad: 0 }
+    sub.usd += totalUsd
+    sub.cantidad += 1
+    categoria.subMap.set(subNombre, sub)
     porCategoria.set(claveCategoria, categoria)
 
     const claveCuenta = movimiento.cuenta_custodia_id || 'sin-cuenta'
@@ -49,7 +54,12 @@ function agregarMovimientos(rows, cuentas) {
   }
   return {
     ingresos, egresos, sinValorar, porMoneda,
-    categorias: [...porCategoria.values()].sort((a, b) => b.usd - a.usd),
+    categorias: [...porCategoria.values()]
+      .map(({ subMap, ...rest }) => ({
+        ...rest,
+        subcategorias: [...subMap.values()].sort((a, b) => b.usd - a.usd),
+      }))
+      .sort((a, b) => b.usd - a.usd),
     cuentas: [...porCuenta.values()].map(cuenta => ({
       ...cuenta,
       nombre: cuenta.id === 'sin-cuenta' ? 'Sin cuenta asignada' : (cuentas.find(item => item.id === cuenta.id)?.nombre || 'Cuenta sin nombre'),
@@ -67,17 +77,26 @@ function categoriasDelPeriodo(summary, cargadas) {
   if (delServidor.length === 0) {
     return cargadas.map(categoria => ({ ...categoria, cantidad: categoria.movimientos.length }))
   }
-  const cargadasPorClave = new Map(cargadas.map(categoria => [`${categoria.tipo}:${categoria.categoria}`, categoria.movimientos]))
+  const cargadasPorClave = new Map(cargadas.map(categoria => [`${categoria.tipo}:${categoria.categoria}`, categoria]))
   return delServidor
     .map(item => {
       const nombre = item.categoria || 'Sin categoría'
-      const movimientos = cargadasPorClave.get(`${item.tipo}:${nombre}`) || []
+      const cargada = cargadasPorClave.get(`${item.tipo}:${nombre}`)
+      const movimientos = cargada?.movimientos || []
       const total = Number(item.total_usd)
+      const subServidor = Array.isArray(item.subcategorias) && item.subcategorias.length > 0
+        ? item.subcategorias.map(s => ({
+          subcategoria: s.subcategoria || 'Sin subcategoría',
+          usd: Number.isFinite(Number(s.total_usd)) ? Number(s.total_usd) : 0,
+          cantidad: Number(s.movimientos) || 0,
+        }))
+        : (cargada?.subcategorias || [])
       return {
         tipo: item.tipo,
         categoria: nombre,
         usd: Number.isFinite(total) ? total : 0,
         cantidad: Number(item.movimientos) || movimientos.length,
+        subcategorias: subServidor,
         movimientos,
       }
     })
@@ -214,19 +233,43 @@ export default function MesAMesResumen({ movimientos = [], summary = null, cuent
                   <span className={`font-mono text-sm font-black ${esIngreso ? 'text-emerald-700' : 'text-rose-700'}`}>{esIngreso ? '+' : '−'}${money(categoria.usd)}</span>
                 </button>
                 {abierta && (
-                  <ul className="ml-6 space-y-1 border-l border-slate-100 pl-3 pb-2">
-                    {categoria.movimientos.map(movimiento => (
-                      <li key={movimiento.id} className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-slate-600">
-                        <span className="min-w-0 truncate">{movimiento.fecha} · {movimiento.concepto}</span>
-                        <span className="font-mono font-bold text-slate-800">{money(movimiento.monto)} {movimiento.moneda}{usdDe(movimiento) != null ? ` · $${money(usdDe(movimiento))}` : ''}</span>
-                      </li>
-                    ))}
-                    {categoria.movimientos.length < categoria.cantidad && (
-                      <li className="text-xs font-medium text-amber-700">
-                        Se muestran {categoria.movimientos.length} de {categoria.cantidad} movimientos; el resto está en la tabla de abajo (botón «cargar más»).
-                      </li>
+                  <div className="ml-6 space-y-2 border-l border-slate-100 pl-3 pb-2">
+                    {Array.isArray(categoria.subcategorias) && categoria.subcategorias.length > 0 && (
+                      <ul className="space-y-1 rounded-xl bg-slate-50 p-2">
+                        {categoria.subcategorias.map(sub => {
+                          const pct = categoria.usd > 0 ? Math.round((sub.usd / categoria.usd) * 100) : 0
+                          return (
+                            <li key={sub.subcategoria} className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-bold text-slate-700 truncate">{sub.subcategoria}</span>
+                              <span className="flex items-center gap-2 shrink-0">
+                                <span className="text-[11px] text-slate-400">{sub.cantidad} mov. · {pct}%</span>
+                                <span className={`font-mono font-bold ${esIngreso ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                  {esIngreso ? '+' : '−'}${money(sub.usd)}
+                                </span>
+                              </span>
+                            </li>
+                          )
+                        })}
+                      </ul>
                     )}
-                  </ul>
+                    <ul className="space-y-1">
+                      {categoria.movimientos.map(movimiento => (
+                        <li key={movimiento.id} className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-slate-600">
+                          <span className="min-w-0 truncate">
+                            {movimiento.fecha}
+                            {movimiento.subcategoria ? ` · ${movimiento.subcategoria}` : ''}
+                            {' · '}{movimiento.concepto}
+                          </span>
+                          <span className="font-mono font-bold text-slate-800">{money(movimiento.monto)} {movimiento.moneda}{usdDe(movimiento) != null ? ` · $${money(usdDe(movimiento))}` : ''}</span>
+                        </li>
+                      ))}
+                      {categoria.movimientos.length < categoria.cantidad && (
+                        <li className="text-xs font-medium text-amber-700">
+                          Se muestran {categoria.movimientos.length} de {categoria.cantidad} movimientos; el resto está en la tabla de abajo (botón «cargar más»).
+                        </li>
+                      )}
+                    </ul>
+                  </div>
                 )}
               </li>
             )

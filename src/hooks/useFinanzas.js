@@ -56,7 +56,7 @@ export function useFinanzasCategorias() {
   })
 }
 
-export function useFinanzasMovimientos({ desde, hasta, tipo = '', categoria = '', moneda = '', cartera = '', mostrarAnulados = false } = {}) {
+export function useFinanzasMovimientos({ desde, hasta, tipo = '', categoria = '', subcategoria = '', moneda = '', cartera = '', mostrarAnulados = false } = {}) {
   const perfil = useAuthStore(useCallback(state => state.perfil, []))
   const pageSize = 50
   const buildUrl = ({ offset = 0, versionLibro } = {}) => {
@@ -65,12 +65,13 @@ export function useFinanzasMovimientos({ desde, hasta, tipo = '', categoria = ''
     if (cartera) params.set('cartera', cartera)
     if (tipo) params.set('tipo', tipo)
     if (categoria) params.set('categoria', categoria)
+    if (subcategoria) params.set('subcategoria', subcategoria)
     if (moneda) params.set('moneda', moneda)
     if (mostrarAnulados) params.set('mostrarAnulados', 'true')
     return `/api/finanzas/movimientos?${params}`
   }
   return useInfiniteQuery({
-    queryKey: [...BASE_KEY, 'movimientos', desde, hasta, tipo, categoria, moneda, cartera, mostrarAnulados],
+    queryKey: [...BASE_KEY, 'movimientos', desde, hasta, tipo, categoria, subcategoria, moneda, cartera, mostrarAnulados],
     queryFn: ({ pageParam, signal }) => apiGet(buildUrl(pageParam), signal),
     initialPageParam: { offset: 0 },
     getNextPageParam: lastPage => lastPage?.paginacion?.siguiente != null
@@ -82,16 +83,17 @@ export function useFinanzasMovimientos({ desde, hasta, tipo = '', categoria = ''
   })
 }
 
-export function useFinanzasResumen({ desde, hasta, tipo = '', categoria = '', moneda = '', cartera = '' } = {}) {
+export function useFinanzasResumen({ desde, hasta, tipo = '', categoria = '', subcategoria = '', moneda = '', cartera = '' } = {}) {
   const perfil = useAuthStore(useCallback(state => state.perfil, []))
   const puedeVerSaldos = tieneCapacidad(perfil, 'verSaldos')
   const params = new URLSearchParams({ desde, hasta })
   if (tipo) params.set('tipo', tipo)
   if (categoria) params.set('categoria', categoria)
+  if (subcategoria) params.set('subcategoria', subcategoria)
   if (moneda) params.set('moneda', moneda)
   if (cartera) params.set('cartera', cartera)
   return useQuery({
-    queryKey: [...BASE_KEY, 'resumen', desde, hasta, tipo, categoria, moneda, cartera],
+    queryKey: [...BASE_KEY, 'resumen', desde, hasta, tipo, categoria, subcategoria, moneda, cartera],
     queryFn: ({ signal }) => apiGet(`/api/finanzas/reportes/resumen?${params}`, signal),
     // Los roles de operación del libro (finanzas) no ven agregados; tampoco
     // solicitamos un resumen que su interfaz no puede presentar.
@@ -190,8 +192,8 @@ export function useRevertirAnulacion() {
 export function useActualizarMovimiento() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, categoria, concepto, referencia, observaciones }) =>
-      apiPost('/api/finanzas/movimientos/actualizar', { id, categoria, concepto, referencia, observaciones }),
+    mutationFn: ({ id, categoria, subcategoria, concepto, referencia, observaciones }) =>
+      apiPost('/api/finanzas/movimientos/actualizar', { id, categoria, subcategoria, concepto, referencia, observaciones }),
     onSuccess: () => {
       showToast.success('Movimiento actualizado')
       client.invalidateQueries({ queryKey: BASE_KEY })
@@ -273,6 +275,54 @@ export function useCrearCategoria() {
       client.invalidateQueries({ queryKey: [...BASE_KEY, 'categorias'] })
     },
     onError: error => showToast.error(error.message || 'No se pudo crear la categoría'),
+  })
+}
+
+export function useCrearSubcategoria() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: fields => apiPost('/api/finanzas/subcategorias/crear', fields),
+    onSuccess: () => {
+      showToast.success('Subcategoría creada')
+      client.invalidateQueries({ queryKey: [...BASE_KEY, 'categorias'] })
+    },
+    onError: error => showToast.error(error.message || 'No se pudo crear la subcategoría'),
+  })
+}
+
+export function useEliminarSubcategoria() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id }) => apiPost('/api/finanzas/subcategorias/eliminar', { id }),
+    onSuccess: () => {
+      showToast.success('Subcategoría archivada')
+      client.invalidateQueries({ queryKey: [...BASE_KEY, 'categorias'] })
+    },
+    onError: error => showToast.error(error.message || 'No se pudo archivar la subcategoría'),
+  })
+}
+
+export function useRestaurarSubcategoria() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id }) => apiPost('/api/finanzas/subcategorias/restaurar', { id }),
+    onSuccess: () => {
+      showToast.success('Subcategoría restaurada')
+      client.invalidateQueries({ queryKey: [...BASE_KEY, 'categorias'] })
+    },
+    onError: error => showToast.error(error.message || 'No se pudo restaurar la subcategoría'),
+  })
+}
+
+export function useRenombrarSubcategoria() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, nombre }) => apiPost('/api/finanzas/subcategorias/renombrar', { id, nombre }),
+    onSuccess: () => {
+      showToast.success('Subcategoría renombrada')
+      client.invalidateQueries({ queryKey: [...BASE_KEY, 'categorias'] })
+    },
+    onError: error => showToast.error(error.message || 'No se pudo renombrar la subcategoría'),
   })
 }
 

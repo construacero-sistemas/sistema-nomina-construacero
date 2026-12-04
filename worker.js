@@ -36,6 +36,12 @@ import {
   handleRestaurarFinanzasCategoria,
   handleRenombrarFinanzasCategoria,
 } from './server/handlers/finanzas.js'
+import {
+  handleCrearFinanzasSubcategoria,
+  handleEliminarFinanzasSubcategoria,
+  handleRestaurarFinanzasSubcategoria,
+  handleRenombrarFinanzasSubcategoria,
+} from './server/handlers/finanzas.subcategorias.js'
 import { handleSyncVentasPos } from './server/handlers/finanzas.sync.js'
 import { handleCrearTransferencia, handleGetSaldos, handleGetOperacionEstado } from './server/handlers/finanzas.operaciones.js'
 import { handleGetFinanzasPeriodoMensual, handleGetFinanzasHistorialCierres, handleGetFinanzasMovimientosCierre, handleReabrirFinanzasPeriodoMensual, handleOperarFinanzasPeriodoMensual, handleRegistrarCuentaEnPeriodoMensual } from './server/handlers/finanzas.periodos.js'
@@ -112,6 +118,10 @@ const routes = new Map([
   ['POST /api/finanzas/categorias/eliminar', handleEliminarFinanzasCategoria],
   ['POST /api/finanzas/categorias/restaurar', handleRestaurarFinanzasCategoria],
   ['POST /api/finanzas/categorias/renombrar', handleRenombrarFinanzasCategoria],
+  ['POST /api/finanzas/subcategorias/crear', handleCrearFinanzasSubcategoria],
+  ['POST /api/finanzas/subcategorias/eliminar', handleEliminarFinanzasSubcategoria],
+  ['POST /api/finanzas/subcategorias/restaurar', handleRestaurarFinanzasSubcategoria],
+  ['POST /api/finanzas/subcategorias/renombrar', handleRenombrarFinanzasSubcategoria],
   ['GET /api/finanzas/cuentas-custodia', handleGetCuentasCustodia],
   ['POST /api/finanzas/cuentas-custodia/crear', handleCrearCuentaCustodia],
   ['POST /api/finanzas/cuentas-custodia/actualizar', handleActualizarCuentaCustodia],

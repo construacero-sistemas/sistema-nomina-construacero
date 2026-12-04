@@ -5,7 +5,7 @@ import { json, jsonError, isValidUuid } from '../lib/utils.js'
 import { validateOperator, supaServiceHeaders } from '../lib/auth.js'
 import { registrarAuditoria } from '../lib/audit.js'
 import { requireCapacidad } from '../lib/permissions.js'
-import { DEFAULT_CATEGORIES, normalizeCategory } from '../lib/finanzasUtils.js'
+import { DEFAULT_CATEGORIES, DEFAULT_SUBCATEGORIES, normalizeCategory } from '../lib/finanzasUtils.js'
 
 function serviceHeaders(env, prefer = 'return=representation') {
   return { ...supaServiceHeaders(env), Prefer: prefer }
@@ -61,26 +61,61 @@ export async function handleGetFinanzasCategorias(request, env) {
   )
   const eliminadas = eliminadasRes.ok ? await eliminadasRes.json() : []
 
-  // Conteo de movimientos históricos por categoría (Opción A: preservación contable)
+  // Subcategorías almacenadas (activas y archivadas)
+  const subRes = await fetch(
+    `${env.SUPABASE_URL}/rest/v1/finanzas_subcategorias?${accountFilter(context.operador.cuenta_id)}` +
+      '&select=id,categoria_nombre,nombre,activo&order=nombre.asc&limit=500',
+    { headers: serviceHeaders(env, 'return=minimal') },
+  )
+  const subRows = subRes.ok ? await subRes.json().catch(() => []) : []
+
+  // Conteo de movimientos históricos por categoría y subcategoría (Opción A: preservación contable)
   const movsRes = await fetch(
     `${env.SUPABASE_URL}/rest/v1/finanzas_movimientos?${accountFilter(context.operador.cuenta_id)}` +
-      '&select=categoria',
+      '&select=categoria,subcategoria',
     { headers: serviceHeaders(env, 'return=minimal') },
   )
   const movRows = movsRes.ok ? await movsRes.json().catch(() => []) : []
   const conteos = {}
+  const conteosSub = {}
   if (Array.isArray(movRows)) {
     for (const m of movRows) {
       if (m.categoria) {
         const k = String(m.categoria).toLowerCase().trim()
         conteos[k] = (conteos[k] || 0) + 1
+        if (m.subcategoria) {
+          const ks = `${k}::${String(m.subcategoria).toLowerCase().trim()}`
+          conteosSub[ks] = (conteosSub[ks] || 0) + 1
+        }
       }
+    }
+  }
+
+  const subPorCategoria = (catNombre) => {
+    const key = String(catNombre || '').toLowerCase().trim()
+    const storedSubs = (Array.isArray(subRows) ? subRows : []).filter(
+      s => String(s.categoria_nombre || '').toLowerCase().trim() === key,
+    )
+    const activasStored = storedSubs.filter(s => s.activo !== false)
+    const archivadasStored = storedSubs.filter(s => s.activo === false)
+    const names = new Set(activasStored.map(s => s.nombre.toLowerCase()))
+    const defaultsSub = (DEFAULT_SUBCATEGORIES[key] || [])
+      .filter(n => !names.has(n.toLowerCase()))
+      .map(nombre => ({ id: null, categoria_nombre: catNombre, nombre, activo: true, predeterminada: true }))
+    const conConteo = list => list.map(s => ({
+      ...s,
+      movimientos_count: conteosSub[`${key}::${String(s.nombre || '').toLowerCase().trim()}`] || 0,
+    }))
+    return {
+      subcategorias: conConteo([...activasStored, ...defaultsSub]),
+      subcategorias_eliminadas: conConteo(archivadasStored),
     }
   }
 
   const mapConConteos = list => list.map(c => ({
     ...c,
     movimientos_count: conteos[String(c.nombre || '').toLowerCase().trim()] || 0,
+    ...subPorCategoria(c.nombre),
   }))
 
   return json({

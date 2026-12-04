@@ -15,7 +15,7 @@ import {
 } from '../lib/finanzasUtils.js'
 
 const MOVEMENT_SELECT = [
-  'id', 'numero', 'fecha', 'tipo', 'categoria', 'concepto', 'monto', 'moneda',
+  'id', 'numero', 'fecha', 'tipo', 'categoria', 'subcategoria', 'concepto', 'monto', 'moneda',
   'tasa_ves', 'monto_ves', 'fuente_tasa', 'observacion_tasa',
   'referencia', 'observaciones', 'estado', 'creado_en', 'anulado_en',
   'motivo_anulacion', 'metodo_pago', 'cuenta_origen', 'partes',
@@ -122,6 +122,7 @@ function mismoMovimiento(row, movement, custodyId) {
   return row.fecha === movement.fecha
     && row.tipo === movement.tipo
     && String(row.categoria).toLowerCase() === String(movement.categoria).toLowerCase()
+    && String(row.subcategoria || '').toLowerCase() === String(movement.subcategoria || '').toLowerCase()
     && String(row.concepto).toLowerCase() === String(movement.concepto).toLowerCase()
     && Number(row.monto) === Number(movement.monto)
     && row.moneda === movement.moneda
@@ -167,6 +168,7 @@ export async function handleGetFinanzasMovimientos(request, env) {
     const result = await callFinancialRpc(env, 'finanzas_movimientos_pagina', {
       p_cuenta_id: context.operador.cuenta_id, p_desde: filters.desde, p_hasta: filters.hasta,
       p_tipo: filters.tipo, p_categoria: filters.categoria, p_moneda: filters.moneda,
+      ...(filters.subcategoria ? { p_subcategoria: filters.subcategoria } : {}),
       p_cartera: url.searchParams.get('cartera') || null,
       p_anulados: url.searchParams.get('mostrarAnulados') === 'true',
       p_limite: filters.limit, p_offset: filters.offset, p_version: url.searchParams.get('versionLibro') || null,
@@ -474,12 +476,15 @@ export async function handleActualizarFinanzasMovimiento(request, env) {
 
   const id = String(parsed.body?.id || '').trim()
   const categoria = String(parsed.body?.categoria || '').trim()
+  const subcategoriaRaw = parsed.body?.subcategoria
+  const subcategoria = subcategoriaRaw === undefined ? undefined : (String(subcategoriaRaw || '').trim() || null)
   const concepto = String(parsed.body?.concepto || '').trim()
   const referencia = parsed.body?.referencia != null ? String(parsed.body.referencia).trim() : null
   const observaciones = parsed.body?.observaciones != null ? String(parsed.body.observaciones).trim() : null
 
   if (!isValidUuid(id)) return jsonError('id inválido', 400, request)
   if (!categoria || categoria.length > 80) return jsonError('Categoría requerida (máx. 80 caracteres)', 400, request)
+  if (subcategoria && subcategoria.length > 80) return jsonError('Subcategoría demasiado larga (máx. 80 caracteres)', 400, request)
   if (!concepto || concepto.length > 180) return jsonError('Concepto requerido (máx. 180 caracteres)', 400, request)
   if (referencia && referencia.length > 160) return jsonError('Referencia demasiado larga (máx. 160 caracteres)', 400, request)
   if (observaciones && observaciones.length > 1000) return jsonError('Observaciones demasiado largas (máx. 1000 caracteres)', 400, request)
@@ -493,6 +498,7 @@ export async function handleActualizarFinanzasMovimiento(request, env) {
 
   const patchData = {
     categoria,
+    ...(subcategoria !== undefined ? { subcategoria } : {}),
     concepto,
     ...(referencia !== null ? { referencia: referencia || null } : {}),
     ...(observaciones !== null ? { observaciones: observaciones || null } : {}),
@@ -566,6 +572,7 @@ export async function handleGetFinanzasResumen(request, env) {
       p_cuenta_id: context.operador.cuenta_id, p_desde: filters.desde, p_hasta: filters.hasta,
       p_moneda: filters.moneda, p_tipo: filters.tipo, p_categoria: filters.categoria,
       p_cartera: url.searchParams.get('cartera') || null,
+      ...(filters.subcategoria ? { p_subcategoria: filters.subcategoria } : {}),
     })
     if (!Array.isArray(result.rows)) return jsonError('No se pudo verificar el resumen financiero', 503, request)
     return json({ resumen: summarizeRows(result.rows), corte: result.corte, versionLibro: result.versionLibro, filtros: filters }, 200, request)

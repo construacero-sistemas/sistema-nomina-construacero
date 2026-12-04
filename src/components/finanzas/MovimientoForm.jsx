@@ -9,7 +9,7 @@ import {
   FolderPlus,
   Loader2,
 } from 'lucide-react'
-import { useCrearCategoria, useCrearMovimiento, useRestaurarCategoria } from '../../hooks/useFinanzas.js'
+import { useCrearCategoria, useCrearMovimiento, useCrearSubcategoria, useRestaurarCategoria } from '../../hooks/useFinanzas.js'
 import MovimientoResumen from './MovimientoResumen.jsx'
 import MovimientoPartes from './MovimientoPartes.jsx'
 import MovimientoConversion from './MovimientoConversion.jsx'
@@ -34,6 +34,7 @@ const MOSTRAR_PARTES = false
 export default function MovimientoForm({ categorias = [], cuentas = [], onClose, inicial = {} }) {
   const crear = useCrearMovimiento()
   const crearCategoria = useCrearCategoria()
+  const crearSubcategoria = useCrearSubcategoria()
   const restaurarCategoria = useRestaurarCategoria()
   const { usd, eur, usdt } = useTasaCambioNomina()
 
@@ -47,6 +48,10 @@ export default function MovimientoForm({ categorias = [], cuentas = [], onClose,
     return iniciales.length === 1 ? iniciales[0].id : ''
   })
   const [categoria, setCategoria] = useState('')
+  const [subcategoria, setSubcategoria] = useState('')
+  const [creandoSubcategoria, setCreandoSubcategoria] = useState(false)
+  const [nuevaSubcategoria, setNuevaSubcategoria] = useState('')
+  const [subcategoriasExtra, setSubcategoriasExtra] = useState([])
   const [concepto, setConcepto] = useState(inicial.concepto || '')
   const [monto, setMonto] = useState('')
   const [partes, setPartes] = useState([])
@@ -133,7 +138,10 @@ export default function MovimientoForm({ categorias = [], cuentas = [], onClose,
   function seleccionarTipo(nuevo) {
     setTipo(nuevo)
     const compatible = categorias.some(c => (c.tipo === 'ambos' || c.tipo === nuevo) && c.nombre === categoria)
-    if (!compatible) setCategoria('')
+    if (!compatible) {
+      setCategoria('')
+      setSubcategoria('')
+    }
   }
 
   function handleCambiarCategoria(value) {
@@ -142,6 +150,55 @@ export default function MovimientoForm({ categorias = [], cuentas = [], onClose,
       return
     }
     setCategoria(value)
+    setSubcategoria('')
+    setCreandoSubcategoria(false)
+    setNuevaSubcategoria('')
+  }
+
+  const categoriaObj = useMemo(
+    () => categorias.find(c => c.nombre === categoria) || null,
+    [categorias, categoria],
+  )
+
+  const opcionesSubcategoria = useMemo(() => {
+    if (!categoria) return []
+    const base = (categoriaObj?.subcategorias || []).map(s => ({ value: s.nombre, label: s.nombre }))
+    const extras = subcategoriasExtra
+      .filter(s => s.categoria === categoria && !base.some(b => b.value.toLowerCase() === s.nombre.toLowerCase()))
+      .map(s => ({ value: s.nombre, label: s.nombre }))
+    return [...base, ...extras, { value: '__crear_sub__', label: '+ Crear nueva subcategoría' }]
+  }, [categoria, categoriaObj, subcategoriasExtra])
+
+  const tieneSubcategorias = useMemo(
+    () => opcionesSubcategoria.some(o => o.value !== '__crear_sub__'),
+    [opcionesSubcategoria],
+  )
+
+  function handleCambiarSubcategoria(value) {
+    if (value === '__crear_sub__') {
+      setCreandoSubcategoria(true)
+      return
+    }
+    setSubcategoria(value)
+  }
+
+  async function guardarNuevaSubcategoria() {
+    const nombre = nuevaSubcategoria.trim()
+    if (nombre.length < 2) {
+      setError('Escribe el nombre de la nueva subcategoría.')
+      return
+    }
+    try {
+      const res = await crearSubcategoria.mutateAsync({ categoriaNombre: categoria, nombre })
+      const nombreFinal = res?.subcategoria?.nombre || capitalizarPalabras(nombre)
+      setSubcategoria(nombreFinal)
+      setSubcategoriasExtra(prev => prev.some(s => s.categoria === categoria && s.nombre === nombreFinal) ? prev : [...prev, { categoria, nombre: nombreFinal }])
+      setCreandoSubcategoria(false)
+      setNuevaSubcategoria('')
+      setError('')
+    } catch (subErr) {
+      setError(subErr.message || 'No se pudo crear la subcategoría.')
+    }
   }
 
   async function guardarNuevaCategoria() {
@@ -215,6 +272,7 @@ export default function MovimientoForm({ categorias = [], cuentas = [], onClose,
     if (!fecha || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return 'Selecciona una fecha válida.'
     if (fecha > today()) return 'La fecha no puede ser futura: el máximo es hoy.'
     if (!categoria) return 'Selecciona una categoría.'
+    if (tieneSubcategorias && !subcategoria) return 'Selecciona una subcategoría.'
     // El motivo es la trazabilidad del movimiento: sin él no se puede saber
     // al final de mes de dónde vienen los ingresos y los egresos.
     if (concepto.trim().length < 3) return 'Escribe el motivo del movimiento (mínimo 3 caracteres).'
@@ -265,6 +323,7 @@ export default function MovimientoForm({ categorias = [], cuentas = [], onClose,
         fecha,
         tipo,
         categoria: capitalizarTexto(categoria.trim()),
+        subcategoria: subcategoria ? capitalizarPalabras(subcategoria.trim()) : null,
         concepto: capitalizarTexto(concepto.trim()),
         monto: montoNum,
         moneda,
@@ -463,6 +522,53 @@ export default function MovimientoForm({ categorias = [], cuentas = [], onClose,
             onCancelar={() => { setCreandoCategoria(false); setNuevaCategoria('') }}
             pending={crearCategoriaPending}
           />
+        )}
+
+        {/* 3b. Subcategoría (dependiente de la categoría seleccionada) */}
+        {categoria && (
+          <Field label={tieneSubcategorias ? 'Subcategoría *' : 'Subcategoría (opcional)'}>
+            <CustomSelect
+              value={subcategoria}
+              onChange={handleCambiarSubcategoria}
+              options={opcionesSubcategoria}
+              placeholder={tieneSubcategorias ? 'Selecciona una subcategoría...' : 'Sin subcategorías (puedes crear una)'}
+              disabled={disabled}
+            />
+          </Field>
+        )}
+
+        {creandoSubcategoria && categoria && (
+          <div className="p-3 rounded-2xl border border-primary/20 bg-primary/5 space-y-2">
+            <p className="text-xs font-black text-primary">Nueva subcategoría en {categoria}</p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                value={nuevaSubcategoria}
+                onChange={e => setNuevaSubcategoria(e.target.value)}
+                maxLength={80}
+                placeholder="Ej: Combustible, Reparaciones..."
+                className={inputClass}
+                disabled={crearSubcategoria.isPending}
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={guardarNuevaSubcategoria}
+                  disabled={crearSubcategoria.isPending || nuevaSubcategoria.trim().length < 2}
+                  className="h-11 px-4 rounded-xl bg-primary text-xs font-black text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  {crearSubcategoria.isPending ? 'Guardando...' : 'Guardar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setCreandoSubcategoria(false); setNuevaSubcategoria('') }}
+                  disabled={crearSubcategoria.isPending}
+                  className="h-11 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* 4. Concepto a Ancho Completo */}

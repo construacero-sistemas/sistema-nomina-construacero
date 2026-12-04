@@ -1,7 +1,7 @@
 // src/components/finanzas/FinanzasView.jsx
 // Libro financiero administrativo: ingresos, egresos, reportes y gestión por Carteras (USD & Bolívares).
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRightLeft, Landmark, Plus, Wallet } from 'lucide-react'
+import { ArrowRightLeft, Coins, Landmark, Plus, Wallet } from 'lucide-react'
 import PageHeader from '../../../compat/components/ui/PageHeader.jsx'
 import EmptyState from '../../../compat/components/ui/EmptyState.jsx'
 import Skeleton from '../../../compat/components/ui/Skeleton.jsx'
@@ -14,6 +14,7 @@ import {
   useAnularMovimiento, useRevertirAnulacion, useActualizarMovimiento, useFinanzasCategorias,
   useFinanzasMovimientos, useFinanzasResumen, usePuedeFinanzas,
   usePreviewConciliacion, useEliminarCategoria, useRestaurarCategoria, useCrearCategoria,
+  useCrearSubcategoria, useEliminarSubcategoria, useRestaurarSubcategoria,
   useFinanzasPeriodoMensual, useOperarFinanzasPeriodoMensual, useRegistrarCuentaEnPeriodoMensual,
 } from '../../hooks/useFinanzas.js'
 import { useCuentasCustodia } from '../../hooks/useCuentasCustodia.js'
@@ -23,6 +24,7 @@ import MovimientoTable from './MovimientoTable.jsx'
 import MovimientoEditarModal from './MovimientoEditarModal.jsx'
 import CarterasHeader from './CarterasHeader.jsx'
 import TransferenciaCarterasModal from './TransferenciaCarterasModal.jsx'
+import CambioP2PModal from './CambioP2PModal.jsx'
 import DetalleCuentaModal from './DetalleCuentaModal.jsx'
 import ConciliacionPreviewModal from './ConciliacionPreviewModal.jsx'
 import CuentasCustodiaGrid from './CuentasCustodiaGrid.jsx'
@@ -58,6 +60,7 @@ export default function FinanzasView() {
   const [hasta, setHasta] = useState(isoToday)
   const [tipo, setTipo] = useState('')
   const [categoria, setCategoria] = useState('')
+  const [subcategoria, setSubcategoria] = useState('')
   const [moneda, setMoneda] = useState('')
   const [filtroCartera, setFiltroCartera] = useState('')
   const [mostrarAnulados, setMostrarAnulados] = useState(false)
@@ -65,6 +68,7 @@ export default function FinanzasView() {
 
   const [formInicial, setFormInicial] = useState(null)
   const [transferenciaOpen, setTransferenciaOpen] = useState(false)
+  const [cambioP2pOpen, setCambioP2pOpen] = useState(false)
   const [cuentaDetalle, setCuentaDetalle] = useState(null)
   const [cuentaFormOpen, setCuentaFormOpen] = useState(false)
   const [cuentaEditar, setCuentaEditar] = useState(null)
@@ -100,14 +104,17 @@ export default function FinanzasView() {
     stale: marketRates.stale,
   }), [tipoTasa, tasaActiva, nombreTasa, tasaFallback, marketRates.usd, marketRates.usdt, marketRates.source, marketRates.lastUpdate, marketRates.stale])
   const categorias = useFinanzasCategorias()
-  const movimientos = useFinanzasMovimientos({ desde, hasta, tipo, categoria, moneda, cartera: filtroCartera, mostrarAnulados })
-  const resumen = useFinanzasResumen({ desde, hasta, tipo, categoria, moneda, cartera: filtroCartera })
+  const movimientos = useFinanzasMovimientos({ desde, hasta, tipo, categoria, subcategoria, moneda, cartera: filtroCartera, mostrarAnulados })
+  const resumen = useFinanzasResumen({ desde, hasta, tipo, categoria, subcategoria, moneda, cartera: filtroCartera })
   const anularMutation = useAnularMovimiento()
   const revertirAnulacion = useRevertirAnulacion()
   const actualizarMutation = useActualizarMovimiento()
   const eliminarCategoriaM = useEliminarCategoria()
   const restaurarCategoriaM = useRestaurarCategoria()
   const crearCategoriaM = useCrearCategoria()
+  const crearSubcategoriaM = useCrearSubcategoria()
+  const eliminarSubcategoriaM = useEliminarSubcategoria()
+  const restaurarSubcategoriaM = useRestaurarSubcategoria()
   const conciliacionPreview = usePreviewConciliacion()
 
   const categoriasVisibles = categorias.data?.categorias || []
@@ -126,6 +133,21 @@ export default function FinanzasView() {
     { value: '__crear__', label: '+ Crear nueva categoría...' },
     { value: '__gestionar__', label: 'Gestionar categorías...' },
   ], [categoriasVisibles])
+
+  const opcionesSubcategoriaFiltro = useMemo(() => {
+    if (!categoria) return []
+    const cat = categoriasVisibles.find(item => item.nombre === categoria)
+    return (cat?.subcategorias || []).map(sub => ({
+      value: sub.nombre,
+      label: sub.nombre,
+      sub: sub.movimientos_count > 0 ? `${sub.movimientos_count} movs` : undefined,
+    }))
+  }, [categoriasVisibles, categoria])
+
+  const handleSetCategoriaFiltro = val => {
+    setCategoria(val)
+    setSubcategoria('')
+  }
 
   const movimientosList = useMemo(
     () => movimientos.data?.pages.flatMap(page => page.movimientos) || [],
@@ -185,7 +207,7 @@ export default function FinanzasView() {
     const activos = movimientosList.filter(m => m.estado !== 'anulado')
     return { total: activos.length, totalServidor, sinCuenta: activos.filter(m => !m.cuenta_custodia_id && !m.cuentaCustodiaId).length }
   }, [movimientosList, totalServidor])
-  const pageKey = [desde, hasta, tipo, categoria, moneda, filtroCartera, mostrarAnulados, busqueda.trim()].join('|')
+  const pageKey = [desde, hasta, tipo, categoria, subcategoria, moneda, filtroCartera, mostrarAnulados, busqueda.trim()].join('|')
   const paginationProps = { hasMore: !!movimientos.hasNextPage, onLoadMore: () => movimientos.fetchNextPage(), isLoadingMore: !!movimientos.isFetchingNextPage,
     loadMoreError: movimientos.isFetchNextPageError ? movimientos.error?.message : '', totalServidor, pageKey }
 
@@ -216,6 +238,7 @@ export default function FinanzasView() {
     setHasta(isoToday())
     setTipo('')
     setCategoria('')
+    setSubcategoria('')
     setMoneda('')
     setFiltroCartera('')
     setMostrarAnulados(false)
@@ -261,6 +284,14 @@ export default function FinanzasView() {
         subtitle="Administración de carteras en Dólares y Bolívares, ingresos, egresos y flujo de caja"
         action={(
           <div className="flex flex-wrap items-center gap-2 justify-start sm:justify-end">
+            {puedeEditar && <button
+              type="button"
+              onClick={() => setCambioP2pOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-11 rounded-xl border border-amber-300 bg-amber-50 text-xs font-bold text-amber-900 hover:bg-amber-100 active:scale-95 transition-all shadow-xs cursor-pointer whitespace-nowrap"
+              style={{ touchAction: 'manipulation' }}
+            >
+              <Coins size={14} className="text-amber-600" /> Cambio P2P
+            </button>}
             {puede && <button
               type="button"
               onClick={() => setTransferenciaOpen(true)}
@@ -336,8 +367,11 @@ export default function FinanzasView() {
             tipo={tipo}
             setTipo={setTipo}
             categoria={categoria}
-            setCategoria={setCategoria}
+            setCategoria={handleSetCategoriaFiltro}
+            subcategoria={subcategoria}
+            setSubcategoria={setSubcategoria}
             opcionesCategoriaFiltro={opcionesCategoriaFiltro}
+            opcionesSubcategoriaFiltro={opcionesSubcategoriaFiltro}
             setCategoriasOpen={setCategoriasOpen}
             moneda={moneda}
             setMoneda={setMoneda}
@@ -515,6 +549,14 @@ export default function FinanzasView() {
       )}
 
       {formInicial && <MovimientoForm categorias={categoriasVisibles} cuentas={cuentas} inicial={formInicial} onClose={() => setFormInicial(null)} />}
+      {puedeEditar && cambioP2pOpen && (
+        <CambioP2PModal
+          open={cambioP2pOpen}
+          onClose={() => setCambioP2pOpen(false)}
+          cuentas={cuentas}
+          validarFondosEnServidor={!puedeVerSaldos}
+        />
+      )}
       {puede && transferenciaOpen && (
         <TransferenciaCarterasModal
           key={cuentaTransferir?.id || 'transferencia-default'}
@@ -579,6 +621,9 @@ export default function FinanzasView() {
           onCrear={crearCategoriaM.mutateAsync}
           onDelete={id => eliminarCategoriaM.mutate({ id })}
           onRestore={id => restaurarCategoriaM.mutate({ id })}
+          onCrearSubcategoria={crearSubcategoriaM.mutateAsync}
+          onDeleteSubcategoria={id => eliminarSubcategoriaM.mutate({ id })}
+          onRestoreSubcategoria={id => restaurarSubcategoriaM.mutate({ id })}
           onClose={() => setCategoriasOpen(false)}
         />
       )}
