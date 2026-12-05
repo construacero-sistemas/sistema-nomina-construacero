@@ -18,10 +18,7 @@ export default function FinanzasTabs({ puedeVerSaldos, pestanaVisible, onCambiar
         style={{ touchAction: 'manipulation' }}
       >
         <ReceiptText size={15} className={`shrink-0 ${pestanaVisible === 'movimientos' ? 'text-primary' : 'text-slate-400'}`} />
-        <span className="truncate">
-          <span className="sm:hidden">Movimientos</span>
-          <span className="hidden sm:inline">Movimientos y Flujo</span>
-        </span>
+        <span className="truncate">Movimientos</span>
       </button>
 
       {puedeVerSaldos && <button
@@ -31,10 +28,7 @@ export default function FinanzasTabs({ puedeVerSaldos, pestanaVisible, onCambiar
         style={{ touchAction: 'manipulation' }}
       >
         <Landmark size={15} className={`shrink-0 ${pestanaVisible === 'tesoreria' ? 'text-emerald-600' : 'text-slate-400'}`} />
-        <span className="truncate">
-          <span className="sm:hidden">Tesorería</span>
-          <span className="hidden sm:inline">Tesorería y Carteras</span>
-        </span>
+        <span className="truncate">Mis Cuentas</span>
         {cierrePendiente && <span aria-label="Cierre pendiente" className="h-2 w-2 shrink-0 rounded-full bg-amber-500 animate-pulse" />}
         {patrimonioTotalUsd != null && (
           <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold whitespace-nowrap shrink-0">

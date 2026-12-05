@@ -2,7 +2,7 @@
 const numeric = value => (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value))
 const isValued = account => account.valoracionCompleta === true && numeric(account.valorUsd)
 export function summarizeConfirmedBalances(snapshot, referenceRate = 0) {
-  if (!snapshot || snapshot.conciliacionPendiente !== false || !Array.isArray(snapshot.cuentas)) return null
+  if (!snapshot || !Array.isArray(snapshot.cuentas)) return null
   const accounts = snapshot.cuentas
   // Un campo ausente no es un saldo cero, tampoco en la tarjeta consolidada.
   if (!accounts.every(c => c && numeric(c.saldoNativo))) return null

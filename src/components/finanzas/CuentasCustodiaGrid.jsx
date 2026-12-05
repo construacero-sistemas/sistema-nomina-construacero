@@ -51,8 +51,8 @@ export default function CuentasCustodiaGrid({
   onRestaurar,
   tasaBcv = 0,
 }) {
-  // Ocultas / Colapsadas por defecto según directiva del usuario
-  const [expandido, setExpandido] = useState(false)
+  // Visibles por defecto para ver los saldos de cada cuenta de inmediato
+  const [expandido, setExpandido] = useState(true)
   const [filtroTipo, setFiltroTipo] = useState('todos') // 'todos' | 'VES' | 'USD' | 'USDT'
   const [copiadoId, setCopiadoId] = useState(null)
   const [cuentaAEliminar, setCuentaAEliminar] = useState(null)

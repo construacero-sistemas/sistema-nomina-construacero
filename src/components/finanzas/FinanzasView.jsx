@@ -298,7 +298,7 @@ export default function FinanzasView() {
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-11 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 active:scale-95 transition-all shadow-xs cursor-pointer whitespace-nowrap"
               style={{ touchAction: 'manipulation' }}
             >
-              <ArrowRightLeft size={14} className="text-primary" /> Mover entre carteras
+              <ArrowRightLeft size={14} className="text-primary" /> Mover dinero
             </button>}
             {puede && <button
               type="button"

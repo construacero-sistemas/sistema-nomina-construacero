@@ -64,29 +64,29 @@ describe('FinanzasView — acceso por capacidad', () => {
   it('rol finanzas solo ve movimientos: no muestra pestaña ni resumen de saldos', () => {
     renderView()
     expect(screen.getByRole('button', { name: /Movimientos/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Mover entre carteras/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Mover dinero/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Nuevo movimiento/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Tesorería/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Mis Cuentas/ })).not.toBeInTheDocument()
     expect(screen.queryByTestId('tesoreria-consolidado')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Resumen financiero' })).not.toBeInTheDocument()
     expect(screen.getByText('Tabla de movimientos (con edición)')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Nuevo movimiento/ }))
     expect(screen.getByRole('dialog', { name: 'Nuevo movimiento' })).toHaveTextContent('2 cuentas disponibles')
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar formulario' }))
-    fireEvent.click(screen.getByRole('button', { name: /Mover entre carteras/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Mover dinero/ }))
     expect(screen.getByRole('dialog', { name: 'Mover entre carteras' })).toHaveTextContent('El servidor validará los fondos: true')
   })
 
   it('al cambiar de jefe a finanzas mientras Tesorería está activa vuelve a mostrar movimientos', () => {
     session.perfil = { rol: 'jefe', nombre: 'QA' }
     const view = renderView()
-    fireEvent.click(screen.getByRole('button', { name: /Tesorería/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Mis Cuentas/ }))
     expect(screen.getByTestId('tesoreria-consolidado')).toBeInTheDocument()
 
     session.perfil = { rol: 'finanzas', nombre: 'QA' }
     view.rerender(<QueryClientProvider client={view.client}><FinanzasView /></QueryClientProvider>)
 
-    expect(screen.queryByRole('button', { name: /Tesorería/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Mis Cuentas/ })).not.toBeInTheDocument()
     expect(screen.queryByTestId('tesoreria-consolidado')).not.toBeInTheDocument()
     expect(screen.getByText('Tabla de movimientos (con edición)')).toBeInTheDocument()
   })
@@ -94,9 +94,9 @@ describe('FinanzasView — acceso por capacidad', () => {
   it('jefe conserva acceso a operaciones, tesorería y resumen', () => {
     session.perfil = { rol: 'jefe', nombre: 'QA' }
     renderView()
-    expect(screen.getByRole('button', { name: /Mover entre carteras/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Mover dinero/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Nuevo movimiento/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Tesorería/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Mis Cuentas/ })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Resumen financiero' })).toBeInTheDocument()
     expect(screen.getByText('Tabla de movimientos (con edición)')).toBeInTheDocument()
   })
